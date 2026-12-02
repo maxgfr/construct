@@ -63,7 +63,7 @@
     "typescript": "^5.5.0",
     "vitest": "^4.1.0",
     "yaml": "^2.9.0",
-    "@maxgfr/webindex": "https://codeload.github.com/maxgfr/webindex/tar.gz/d700a230a70421383975cb2ebf17211477ca9dd0"
+    "@maxgfr/webindex": "https://codeload.github.com/maxgfr/webindex/tar.gz/c6986f41767a697d894a397205a8901b4a27b24d"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
