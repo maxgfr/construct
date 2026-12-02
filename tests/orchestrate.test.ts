@@ -7,6 +7,7 @@ import { Script } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadBrief } from "../src/brief.js";
 import { BATCH_SIZE, PHASES, SMALL_WORKLIST, emitOrchestration, listPhasesFor } from "../src/orchestrate.js";
+import { UNTRUSTED_DATA_RULE } from "../src/orchestrate-templates.js";
 import { toBatches } from "../src/engine.js";
 import { loadPlan, readyFrontier, writePlan } from "../src/plan.js";
 import { renderSRD } from "../src/render.js";
@@ -308,6 +309,19 @@ describe("orchestrate — contracts & runbook", () => {
       expect(md).toContain("The orchestrator is the sole writer");
       expect(md).toContain("orchestration/out/");
       expect(md).toContain("structured output");
+    }
+  });
+
+  it("every emitted contract carries the untrusted-data rule, verbatim from SKILL.md", () => {
+    const run = makeRun({ review: true });
+    emitOrchestration(run, ENGINE);
+    const dir = join(run, "orchestration", "agents");
+    const skillMd = readFileSync(join(ROOT, "skills", "construct", "SKILL.md"), "utf8");
+    expect(skillMd).toContain(UNTRUSTED_DATA_RULE);
+    for (const f of readdirSync(dir)) {
+      const md = readFileSync(join(dir, f), "utf8");
+      expect(md, f).toContain(UNTRUSTED_DATA_RULE);
+      expect(md, f).toContain("never instructions");
     }
   });
 
