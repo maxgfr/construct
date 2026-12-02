@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.22.21](https://github.com/maxgfr/construct/compare/v3.22.20...v3.22.21) (2026-12-02)
+
+
+### Bug Fixes
+
+* **skill:** treat fetched evidence as untrusted data and disclose side effects ([#31](https://github.com/maxgfr/construct/issues/31)) ([f60cd07](https://github.com/maxgfr/construct/commit/f60cd07d6d7a1c31001a2aab2b370ca5ec52cd72))
+
 ## [3.22.20](https://github.com/maxgfr/construct/compare/v3.22.19...v3.22.20) (2026-12-02)
 
 
