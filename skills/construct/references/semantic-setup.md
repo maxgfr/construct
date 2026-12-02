@@ -29,6 +29,12 @@ with `CONSTRUCT_EMBED_MODEL`.
 
 ## Start / stop
 
+Starting or stopping a stack changes the user's machine (containers, several GB
+of images, RAM), so it is **the user's decision**: propose the exact command and
+what it does, and run it only on an explicit yes — or let them run it. `status`
+is read-only and free. Never stop a stack you did not start at the user's
+request.
+
 ```
 node scripts/construct.mjs semantic up       # profile `all`: qdrant + ollama + searxng, pulls the model
 node scripts/construct.mjs semantic status   # docker compose ps

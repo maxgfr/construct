@@ -95,8 +95,9 @@ describe("the shipped bundle documents the engine it ships", () => {
   const engineFlags = [...flagSet("VALUE_FLAGS"), ...flagSet("BOOL_FLAGS")];
 
   // Flags belonging to OTHER tools that the references legitimately quote
-  // (docker compose in semantic-setup.md, and construct's own --help).
-  const FOREIGN_FLAGS = new Set(["profile", "help", "version", "wait"]);
+  // (docker compose in semantic-setup.md, construct's own --help, and the npx
+  // invocation SKILL.md discloses for the PDF/office extraction rungs).
+  const FOREIGN_FLAGS = new Set(["profile", "help", "version", "wait", "prefer-offline"]);
 
   // The `mcp` surface is exempt on the same reasoning that motivates these
   // guards. They exist because a command or flag the agent cannot see is one it
