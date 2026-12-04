@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.22.23](https://github.com/maxgfr/construct/compare/v3.22.22...v3.22.23) (2026-12-04)
+
+
+### Bug Fixes
+
+* **skill:** run only self-written test commands, never escalate Docker privileges ([#32](https://github.com/maxgfr/construct/issues/32)) ([405dabc](https://github.com/maxgfr/construct/commit/405dabc378e00b3f7d580ee99e3dd76d1a397d58))
+
 ## [3.22.22](https://github.com/maxgfr/construct/compare/v3.22.21...v3.22.22) (2026-12-02)
 
 
