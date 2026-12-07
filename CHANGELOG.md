@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.22.24](https://github.com/maxgfr/construct/compare/v3.22.23...v3.22.24) (2026-12-07)
+
+
+### Bug Fixes
+
+* **engine:** update shared engine and align deterministic tests ([6da80da](https://github.com/maxgfr/construct/commit/6da80daa1e9f3417af9131025181e20fa1b79847))
+
 ## [3.22.23](https://github.com/maxgfr/construct/compare/v3.22.22...v3.22.23) (2026-12-04)
 
 
