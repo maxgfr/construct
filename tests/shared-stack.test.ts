@@ -15,7 +15,7 @@ describe("shared Docker stack location", () => {
         configure({ name, envPrefix: name.toUpperCase(), cli: name });
         vi.stubEnv(name.toUpperCase() + "_CACHE_DIR", join(root, name));
         const file = ensureComposeMaterialized();
-        expect(readFileSync(file, "utf8")).toContain("./docker/searxng:/etc/searxng:rw");
+        expect(readFileSync(file, "utf8")).toContain("./docker/searxng:/etc/searxng:ro");
         mounts.push(resolve(dirname(file), "docker/searxng"));
         expect(process.env[name.toUpperCase() + "_CACHE_DIR"]).toBe(join(root, name));
       }

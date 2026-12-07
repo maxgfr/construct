@@ -17,6 +17,8 @@ process.env.CONSTRUCT_CACHE_DIR = dir;
 // get a different extractor — and different fetch call counts — than CI. Off by
 // default; the cases that exercise it opt in explicitly.
 process.env.CONSTRUCT_FIRECRAWL = "off";
+// These offline stack tests exercise the Docker path, not the optional local binary.
+process.env.CONSTRUCT_FIRECRAWL_ENGINE = "docker";
 
 // The PDF extractor ladder shells out to npx (pdf-inspector) and pdftotext. In a
 // test that would mean network access, ~90s timeouts, and results that depend on
