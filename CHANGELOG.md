@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.22.27](https://github.com/maxgfr/construct/compare/v3.22.26...v3.22.27) (2026-12-11)
+
+
+### Bug Fixes
+
+* **engine:** update shared engines and maintenance tool ([c5e26de](https://github.com/maxgfr/construct/commit/c5e26ded507e70e15c6822c1e59d043a4e640c79))
+
 ## [3.22.26](https://github.com/maxgfr/construct/compare/v3.22.25...v3.22.26) (2026-12-09)
 
 
