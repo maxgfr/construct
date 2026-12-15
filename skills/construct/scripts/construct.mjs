@@ -7794,10 +7794,10 @@ var FIRECRAWL_LOCAL_VERSION;
 var init_firecrawl_pins = __esm({
   "src/firecrawl-pins.ts"() {
     "use strict";
-    FIRECRAWL_IMAGE_TAG = "2.11.900";
-    FIRECRAWL_IMAGE_DIGEST = "sha256:c12694667c32a644f36bd195d2f856927bdf04d831eca8b07f8723fda47884e1";
+    FIRECRAWL_IMAGE_TAG = "2.11.952";
+    FIRECRAWL_IMAGE_DIGEST = "sha256:2c267242bf05dbdaed58f8daac537c9da136c0650e6df4121082dd776d2f5fba";
     FIRECRAWL_PLAYWRIGHT_DIGEST = "sha256:227ce3d8059173925a5a0697c63a1e947662cca934a609151651f578774edd5d";
-    FIRECRAWL_POSTGRES_DIGEST = "sha256:ee267d9b736b15939c8306029d138ec98b38896bcdfb62f7aaa54f5118b61426";
+    FIRECRAWL_POSTGRES_DIGEST = "sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5";
     FIRECRAWL_LOCAL_VERSION = "0.1.1";
   }
 });
@@ -14914,7 +14914,7 @@ var UNNAMED_RECEIVER;
 var init_types = __esm2({
   "src/types.ts"() {
     "use strict";
-    ENGINE_VERSION = "2.32.4";
+    ENGINE_VERSION = "2.32.5";
     SCHEMA_VERSION = 5;
     EXTRACTOR_VERSION = 24;
     UNNAMED_RECEIVER = "?";
@@ -19978,7 +19978,7 @@ async function Module2(moduleArg = {}) {
       newDSO("__main__", 0, wasmImports);
     }
   };
-  var ___heap_base = 82240;
+  var ___heap_base = 82320;
   var alignMemory = /* @__PURE__ */ __name((size, alignment) => Math.ceil(size / alignment) * alignment, "alignMemory");
   var getMemory = /* @__PURE__ */ __name((size) => {
     if (runtimeInitialized) {
@@ -20543,12 +20543,12 @@ async function Module2(moduleArg = {}) {
     "value": "i32",
     "mutable": false
   }, 1024);
-  var ___stack_high = 82240;
-  var ___stack_low = 16704;
+  var ___stack_high = 82320;
+  var ___stack_low = 16784;
   var ___stack_pointer = new WebAssembly.Global({
     "value": "i32",
     "mutable": true
-  }, 82240);
+  }, 82320);
   var ___table_base = new WebAssembly.Global({
     "value": "i32",
     "mutable": false
@@ -21180,7 +21180,7 @@ function parseAnyOfPredicate(steps, index, operator, textPredicates) {
       if (c2.name === captureName) nodes.push(c2.node.text);
     }
     if (nodes.length === 0) return !isPositive;
-    return nodes.every((text) => values.includes(text)) === isPositive;
+    return nodes.every((text) => values.includes(text) === isPositive);
   });
 }
 function parseIsPredicate(steps, index, operator, assertedProperties, refutedProperties) {
@@ -21291,7 +21291,7 @@ var QueryError;
 var finalizer5;
 var Query;
 var init_web_tree_sitter = __esm2({
-  "node_modules/.pnpm/web-tree-sitter@0.27.2/node_modules/web-tree-sitter/web-tree-sitter.js"() {
+  "node_modules/.pnpm/web-tree-sitter@0.27.3/node_modules/web-tree-sitter/web-tree-sitter.js"() {
     "use strict";
     __defProp22 = Object.defineProperty;
     __name = (target, value) => __defProp22(target, "name", { value, configurable: true });
