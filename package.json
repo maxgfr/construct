@@ -60,7 +60,7 @@
     "@vitest/coverage-v8": "^4.1.8",
     "semantic-release": "^24.2.0",
     "tsup": "^8.3.0",
-    "typescript": "^5.5.0",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.0",
     "yaml": "^2.9.0",
     "@maxgfr/webindex": "https://codeload.github.com/maxgfr/webindex/tar.gz/4805e1d8f7c9a99258ec577a54aa1c6992e87a46"
