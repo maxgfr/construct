@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.22.30](https://github.com/maxgfr/construct/compare/v3.22.29...v3.22.30) (2026-12-22)
+
+
+### Bug Fixes
+
+* refuse invented citations and report searches that never happened ([5989dfb](https://github.com/maxgfr/construct/commit/5989dfbba1fac92cad8b3695ee31b4efed94d26e))
+
 ## [3.22.29](https://github.com/maxgfr/construct/compare/v3.22.28...v3.22.29) (2026-12-21)
 
 
