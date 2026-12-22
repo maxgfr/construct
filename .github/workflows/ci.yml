@@ -15,9 +15,9 @@ jobs:
         # published bundle's Node 18 floor is covered by runtime-node-floor.
         node-version: [20, 24]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
@@ -60,9 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     name: install-bundle (skill installs whole, not just SKILL.md)
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -90,7 +90,9 @@ jobs:
           test ! -e "$DIR/docker"             || { echo "::error::stale docker/ in the installed skill — the stack lives in the engine"; exit 1; }
           node "$DIR/scripts/construct.mjs" --help > /dev/null || { echo "::error::installed engine does not run"; exit 1; }
           export ULTRA_STACK_CACHE_DIR="$WORK/cache"
-          node "$DIR/scripts/construct.mjs" firecrawl status > /dev/null 2>&1 || true
+          # A stopped stack answers 0. Anything else means docker refused the
+          # compose file this skill just wrote, so do not mask it.
+          node "$DIR/scripts/construct.mjs" firecrawl status || { echo "::error::docker rejected the materialised compose file"; exit 1; }
           test -f "$ULTRA_STACK_CACHE_DIR/compose/docker-compose.yml" \
             || { echo "::error::the installed skill could not materialise the compose file — the stack is inoperable as-installed"; exit 1; }
           test -f "$ULTRA_STACK_CACHE_DIR/compose/docker/searxng/settings.yml" \
@@ -105,8 +107,8 @@ jobs:
     runs-on: ubuntu-latest
     name: runtime (Node 18 floor, zero-dep bundle)
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 18
       # This job exists to prove the zero-dep bundle RUNS on the Node floor — not
