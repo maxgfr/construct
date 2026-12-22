@@ -1,6 +1,8 @@
 import type { RawItem, SourceKind, WebEngine } from "../types.js";
 import { SEARXNG_TIMEOUT_MS, DDG_TIMEOUT_MS, FETCH_CONCURRENCY } from "../config.js";
-import { httpGet, cachedFetchAndExtract, excerptsFromText } from "./fetch.js";
+import { keylessEngines, searchViaKeyless, type KeylessEngine } from "../engine.js";
+import { getUnlessOffline, cachedFetchAndExtract, excerptsFromText } from "./fetch.js";
+import { isOffline, OFFLINE_NOTE } from "./cache.js";
 import { firecrawlBase, resetFirecrawlProbe, searchViaFirecrawl } from "./firecrawl.js";
 import { pool } from "./pool.js";
 
@@ -17,7 +19,7 @@ let searxngThrottled: string[] = [];
 async function viaSearxng(query: string, n: number): Promise<string[] | null> {
   const url = `${SEARXNG_BASE.replace(/\/$/, "")}/search?q=${encodeURIComponent(query)}&format=json`;
   // Local instance: a refused connection won't heal in 300ms — don't retry.
-  const r = await httpGet(url, { accept: "application/json", timeoutMs: SEARXNG_TIMEOUT_MS, retries: 0 });
+  const r = await getUnlessOffline(url, { accept: "application/json", timeoutMs: SEARXNG_TIMEOUT_MS, retries: 0 });
   if (!r.ok) return null;
   try {
     const data = JSON.parse(r.body);
@@ -32,40 +34,8 @@ async function viaSearxng(query: string, n: number): Promise<string[] | null> {
   }
 }
 
-// Discovery by scraping the DuckDuckGo HTML endpoint (keyless, no Docker). DDG
-// wraps result links through a redirector carrying the real URL in `uddg`.
-async function viaDuckDuckGo(query: string, n: number): Promise<string[] | null> {
-  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  const r = await httpGet(url, { accept: "text/html", timeoutMs: DDG_TIMEOUT_MS });
-  if (!r.ok || !r.body) return null;
-  const urls: string[] = [];
-  // Match any result anchor regardless of attribute order, then pull href out
-  // separately — HTML attribute order is arbitrary, so a single class-before-href
-  // pattern silently breaks if DDG reorders them.
-  const tagRe = /<a\b[^>]*\bresult__a\b[^>]*>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(r.body)) && urls.length < n) {
-    const href0 = /\bhref="([^"]+)"/.exec(m[0]);
-    if (!href0) continue;
-    let href = href0[1]!;
-    const uddg = /[?&]uddg=([^&]+)/.exec(href);
-    if (uddg) {
-      try {
-        href = decodeURIComponent(uddg[1]!);
-      } catch {
-        /* keep raw */
-      }
-    }
-    if (/^https?:\/\//.test(href) && !/duckduckgo\.com/.test(href)) urls.push(href);
-  }
-  return urls.length ? urls : null;
-}
+const ENGINE_LABEL: Record<KeylessEngine, string> = { ddg: "duckduckgo", ddglite: "duckduckgo-lite", mojeek: "mojeek" };
 
-// Resolve candidate URLs for a query under the chosen engine policy. `auto`
-// tries SearXNG, then DuckDuckGo. The `host` engine (and the all-failed case)
-// returns no URLs and signals the agent to use its built-in web search and feed
-// URLs back via `construct research --url` (the drill commands only print —
-// `research --url` is what pins the pages into the dossier).
 // A local SearXNG that refused one connection will refuse the next: probing it
 // again for every query bought nothing and cost a round-trip each time (five per
 // run, once per discovery call). Remember the verdict for the process.
@@ -74,16 +44,46 @@ let searxngDown = false;
 // caller pinned `--web-engine firecrawl`, but a pinned engine is still queried
 // once per angle — and an absent container answers the same way every time.
 let firecrawlDown = false;
+// And for a public engine that turned this client away: asking it again for the
+// next technology only extends the block. It keeps the reason, so every later
+// call still says why it was skipped, and it expires, because the MCP server is
+// one process for a whole working day.
+const REFUSAL_TTL_MS = 5 * 60_000;
+const refused = new Map<KeylessEngine, { why: string; until: number }>();
 
 /** Forget the memoized reachability verdicts (tests drive several scenarios). */
 export function resetDiscoveryProbes(): void {
   searxngDown = false;
   firecrawlDown = false;
+  refused.clear();
   resetFirecrawlProbe();
 }
 
-export async function discover(query: string, engine: WebEngine, n: number): Promise<{ urls: string[]; via: string; notes: string[] }> {
+export interface Discovery {
+  urls: string[];
+  via: string;
+  notes: string[];
+  /** Engines that never answered. Empty with no urls = the web really had nothing. */
+  unavailable: string[];
+}
+
+// Resolve candidate URLs for a query under the chosen engine policy. `auto`
+// tries SearXNG, then the engine's public keyless ladder (DuckDuckGo, DuckDuckGo
+// Lite, Mojeek). The `host` engine (and the all-failed case)
+// returns no URLs and signals the agent to use its built-in web search and feed
+// URLs back via `construct research --url` (the drill commands only print —
+// `research --url` is what pins the pages into the dossier).
+export async function discover(query: string, engine: WebEngine, n: number): Promise<Discovery> {
   const notes: string[] = [];
+  const unavailable: string[] = [];
+  const down = (why: string): void => {
+    notes.push(why);
+    unavailable.push(why);
+  };
+  if (engine !== "host" && isOffline()) {
+    down(`Web discovery ${OFFLINE_NOTE}. Pin cached pages with \`construct research --offline --url <url,...>\`.`);
+    return { urls: [], via: "none", notes, unavailable };
+  }
   // EXPLICIT ONLY — deliberately absent from the `auto` cascade. Firecrawl's
   // /search is keyless (it delegates to SearXNG internally), but it rides on the
   // heavy `extract` profile; probing it in `auto` would make the default path pay
@@ -95,15 +95,15 @@ export async function discover(query: string, engine: WebEngine, n: number): Pro
     const attempt = firecrawlDown ? undefined : await searchViaFirecrawl(query, n);
     const f = attempt?.hits ? attempt.hits.map((h) => h.url).slice(0, n) : null;
     if (f === null) firecrawlDown = true;
-    if (f?.length) return { urls: f, via: "firecrawl", notes };
+    if (f?.length) return { urls: f, via: "firecrawl", notes, unavailable };
     const base = firecrawlBase();
-    notes.push(
-      f !== null
-        ? "Firecrawl search returned no results."
-        : base
+    if (f !== null) notes.push("Firecrawl search returned no results.");
+    else
+      down(
+        base
           ? `Firecrawl unreachable at ${base}. Run \`construct firecrawl up\`.`
           : "Firecrawl is disabled (--firecrawl off / CONSTRUCT_FIRECRAWL=off); nothing to query.",
-    );
+      );
   }
   if (engine === "searxng" || engine === "auto") {
     // null = unreachable/parse failure; [] = reachable but zero results. Once
@@ -111,30 +111,51 @@ export async function discover(query: string, engine: WebEngine, n: number): Pro
     // pinned that engine explicitly, or the failure would go unexplained.
     const s = searxngDown ? null : await viaSearxng(query, n);
     if (s === null) searxngDown = true;
-    if (s?.length) return { urls: s, via: "searxng", notes };
+    if (s?.length) return { urls: s, via: "searxng", notes, unavailable };
     if (engine === "searxng") {
-      notes.push(
-        s === null
-          ? `SearXNG unreachable at ${SEARXNG_BASE}. Run \`construct semantic up\`.`
-          : searxngThrottled.length
-            ? `SearXNG returned no results — its upstream engines are throttling this instance, which is transient: ${searxngThrottled.join(", ")}. Retry in a few minutes.`
-            : "SearXNG returned no results.",
-      );
+      if (s === null) down(`SearXNG unreachable at ${SEARXNG_BASE}. Run \`construct semantic up\`.`);
+      else if (searxngThrottled.length)
+        down(
+          `SearXNG returned no results — its upstream engines are throttling this instance, which is transient: ${searxngThrottled.join(", ")}. Retry in a few minutes.`,
+        );
+      else notes.push("SearXNG returned no results.");
     }
   }
   if (engine === "ddg" || engine === "auto") {
-    const d = await viaDuckDuckGo(query, n);
-    if (d?.length) return { urls: d, via: "duckduckgo", notes };
-    if (engine === "ddg") notes.push("DuckDuckGo returned no results.");
+    // The engine's client tells a refusal (DuckDuckGo serves its anti-bot page
+    // with a success status) from an empty result page. Scraping here and
+    // counting anchors could not, and reported a block as "no results".
+    const ladder = keylessEngines().filter((e) => engine === "auto" || e.startsWith("ddg"));
+    if (!ladder.length) down("Public web engines are disabled (CONSTRUCT_ENGINES).");
+    for (const e of ladder) {
+      const before = refused.get(e);
+      if (before && before.until > Date.now()) {
+        down(before.why);
+        continue;
+      }
+      const r = await searchViaKeyless(e, query, { limit: n, timeoutMs: DDG_TIMEOUT_MS });
+      // Whatever an earlier rung could not answer, this one did.
+      if (r.hits.length) return { urls: r.hits.map((h) => h.url), via: ENGINE_LABEL[e], notes, unavailable: [] };
+      const why = r.note ?? `${ENGINE_LABEL[e]} returned no results.`;
+      if (r.answered) {
+        notes.push(why);
+        // A page that was served and is empty is an answer: do not go fishing.
+        unavailable.length = 0;
+        break;
+      }
+      down(why);
+      refused.set(e, { why, until: Date.now() + REFUSAL_TTL_MS });
+    }
   }
   if (engine === "host" || engine === "auto") {
     notes.push(
-      "No keyless engine returned results. Use the agent's built-in web search to find URLs, " +
+      (unavailable.length ? "The web was NOT searched: no keyless engine answered. " : "No keyless engine returned results. ") +
+        "Use the agent's built-in web search to find URLs, " +
         "then ground them with `construct research --out <run> --url <url,...>` " +
         "(the `web` drill only prints — `research --url` is what persists them to the dossier).",
     );
   }
-  return { urls: [], via: "none", notes };
+  return { urls: [], via: "none", notes, unavailable };
 }
 
 // Fetch a set of URLs and turn each into grounded evidence of the given source

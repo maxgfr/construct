@@ -15,7 +15,8 @@ the user) honest about the build.
 | FR-tag grep over test files (`conventions.frTagPattern`) | each FR is *referenced* by at least one test | the test actually exercises the criterion — a test can name FR-001 and assert nothing |
 | stale-tag warning | tags match the current SRD's FR ids | — |
 
-Exit ≠ 0 on any hard error. `--strict` upgrades "a built must-have FR has no
+Exit ≠ 0 on any hard error. `--run-tests --strict` also fails when tasks are done
+and no command is declared: nothing ran, so nothing was proven. `--strict` upgrades "a built must-have FR has no
 referencing test" from warning to error — use it at every milestone gate.
 
 ## `--run-tests` (opt-in execution)

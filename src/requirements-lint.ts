@@ -112,6 +112,14 @@ const SCAFFOLD_PROSE: { get: (srd: SRD) => { where: string; text: string }[]; re
     fix: "define the operations, payloads and failure modes of this boundary",
   },
   {
+    // The stack ADR's seeded alternatives: one says outright that the comparison
+    // is still to be done, the other claims one that never happened.
+    get: (srd) => srd.architecture.adrs.map((a) => ({ where: `ADR ${a.id} alternatives`, text: [a.alternatives ?? ""].flat().join(" ") })),
+    re: /^(?:No explicit alternative stack was provided in the brief; evaluate one comparable option before locking this in|Alternative stacks were considered but not selected)\.$/,
+    characteristic: "complete",
+    fix: "name at least one real alternative and why it lost, or record that the stack is imposed and by whom",
+  },
+  {
     get: (srd) => srd.product.metrics.map((m, i) => ({ where: `success metric #${i + 1}`, text: m })),
     re: /^Define a measurable launch success metric\.$/,
     characteristic: "verifiable",

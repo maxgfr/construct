@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { loadBrief } from "./brief.js";
 import { matchEvidence, GROUND_REQUIREMENT } from "./srd.js";
 import { resolveRepo } from "./clone.js";
+import { shq } from "./engine.js";
+import { shellArg } from "./util.js";
 import type { Brief, DossierMeta, EvidenceItem, GapReport } from "./types.js";
 
 // `construct analyze` — the post-research "what's thin?" signal. Pure read of
@@ -46,11 +48,11 @@ export function analyzeRun(runDir: string): GapReport {
   const evidence = loadEvidence(runDir);
   const notes = loadMetaNotes(runDir);
   // Drill commands embed brief free-text into a copy-paste / subagent-executed
-  // shell line: single-quote the query (the only shell-inert quoting — backticks
-  // and $() never expand inside single quotes), escape an embedded ' as '"'"'
-  // and flatten newlines, so a hostile brief field cannot inject.
-  const shellQuote = (s: string) => `'${s.replace(/\r\n|[\r\n]/g, " ").replace(/'/g, `'"'"'`)}'`;
-  const drill = (cmd: string, q: string) => `construct ${cmd} --out ${runDir} --q ${shellQuote(q)}`;
+  // shell line: the query is always single-quoted (the only shell-inert quoting —
+  // backticks and $() never expand inside single quotes) and so are the run path
+  // and the seed when they need it, so a hostile brief field cannot inject.
+  const out = shellArg(runDir);
+  const drill = (cmd: string, q: string) => `construct ${cmd} --out ${out} --q ${shq(q)}`;
 
   const bySource: Record<string, number> = {};
   for (const e of evidence) bySource[e.source] = (bySource[e.source] ?? 0) + 1;
@@ -92,7 +94,7 @@ export function analyzeRun(runDir: string): GapReport {
     }
     return matchEvidence(q, evidence, 1, ["oss", "issue", "pr"]).length === 0;
   });
-  for (const seed of unminedSeeds) suggestions.push(`construct oss --out ${runDir} --seeds ${seed}`);
+  for (const seed of unminedSeeds) suggestions.push(`construct oss --out ${out} --seeds ${shellArg(seed)}`);
 
   return {
     evidenceCount: evidence.length,

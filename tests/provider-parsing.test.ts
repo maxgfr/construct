@@ -10,7 +10,7 @@ vi.mock("../src/util.js", async (importActual) => {
 });
 
 const httpGet = vi.fn();
-vi.mock("../src/research/fetch.js", () => ({ httpGet: (...a: unknown[]) => httpGet(...a) }));
+vi.mock("../src/research/fetch.js", () => ({ getUnlessOffline: (...a: unknown[]) => httpGet(...a) }));
 
 // Import AFTER the mocks are registered.
 import { resetCanonicalRepoCache } from "../src/engine.js";

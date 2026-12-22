@@ -1,6 +1,7 @@
 import type { SourceResult, RawItem } from "../types.js";
 import { keywords, rankedKeywords } from "../util.js";
-import { httpGet, htmlToText } from "./fetch.js";
+import { getUnlessOffline, htmlToText } from "./fetch.js";
+import { isOffline, OFFLINE_NOTE } from "./cache.js";
 
 // Slugify a candidate-technology name into a StackOverflow tag: lowercase,
 // internal whitespace → "-", keep dots/hyphens/plus so "Next.js" → "next.js"
@@ -20,7 +21,7 @@ async function soQuery(q: string, perSource: number, tag?: string): Promise<{ ok
   const pat = process.env.STACK_PAT ? `&access_token=${process.env.STACK_PAT}` : "";
   const tagged = tag ? `&tagged=${encodeURIComponent(tag)}` : "";
   const url = `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${q}&site=stackoverflow&filter=withbody&pagesize=${perSource}${tagged}${pat}`;
-  const r = await httpGet(url, { accept: "application/json" });
+  const r = await getUnlessOffline(url, { accept: "application/json" });
   return { ok: r.ok, status: r.status, body: r.body, url };
 }
 
@@ -38,16 +39,17 @@ export async function stackoverflow(question: string, perSource: number, opts: {
   const q = encodeURIComponent(kws);
 
   const notes: string[] = [];
+  const unavailable: string[] = [];
+  const down = (why: string): SourceResult => ({ source: "so", items: [], notes: [why], unavailable: [why] });
+  if (isOffline()) return down(`StackOverflow ${OFFLINE_NOTE}.`);
   let r = await soQuery(q, perSource, opts.tag);
-  if (!r.ok) {
-    return { source: "so", items: [], notes: [`StackOverflow search unavailable (status ${r.status}).`] };
-  }
+  if (!r.ok) return down(`StackOverflow search unavailable (status ${r.status}).`);
 
   let data: { items?: unknown[]; quota_remaining?: number };
   try {
     data = JSON.parse(r.body);
   } catch {
-    return { source: "so", items: [], notes: ["StackOverflow search returned an unparseable response."] };
+    return down("StackOverflow search returned an unparseable response.");
   }
 
   // A tagged query that returns nothing is often the tag being slightly off
@@ -61,6 +63,9 @@ export async function stackoverflow(question: string, perSource: number, opts: {
       } catch {
         /* keep the empty tagged result */
       }
+    } else {
+      unavailable.push(`StackOverflow untagged retry unavailable (status ${r.status}).`);
+      notes.push(...unavailable);
     }
   }
 
@@ -100,6 +105,6 @@ export async function stackoverflow(question: string, perSource: number, opts: {
 
   if (filtered) notes.push(`Filtered ${filtered} off-topic StackOverflow result(s) (no keyword overlap with the query).`);
   if (data.quota_remaining !== undefined && data.quota_remaining < 20) notes.push(`StackExchange anonymous quota low (${data.quota_remaining} left).`);
-  if (items.length === 0) notes.push("No StackOverflow questions matched.");
-  return { source: "so", items, notes };
+  if (items.length === 0 && !unavailable.length) notes.push("No StackOverflow questions matched.");
+  return { source: "so", items, notes, ...(unavailable.length ? { unavailable } : {}) };
 }

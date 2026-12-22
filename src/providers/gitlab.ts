@@ -1,4 +1,5 @@
-import { httpGet } from "../research/fetch.js";
+import { getUnlessOffline } from "../research/fetch.js";
+import { isOffline, OFFLINE_NOTE } from "../research/cache.js";
 import { rankedKeywords } from "../util.js";
 import type { Provider, RawItem } from "./registry.js";
 
@@ -22,13 +23,13 @@ export const gitlab: Provider = {
     const search = encodeURIComponent(kw.join(" "));
     const url = `https://${ref.host}/api/v4/projects/${proj}/${path}` + `?search=${search}&per_page=${perSource}&order_by=updated_at&sort=desc`;
 
-    const r = await httpGet(url, { accept: "application/json" });
-    if (!r.ok) {
-      return { items: [], notes: [`GitLab ${kind} search unavailable (status ${r.status}).`] };
-    }
+    const down = (why: string) => ({ items: [], notes: [why], unavailable: [why] });
+    if (isOffline()) return down(`GitLab ${kind} search ${OFFLINE_NOTE}.`);
+    const r = await getUnlessOffline(url, { accept: "application/json" });
+    if (!r.ok) return down(`GitLab ${kind} search unavailable (status ${r.status}).`);
     try {
       const arr = JSON.parse(r.body);
-      if (!Array.isArray(arr)) return { items: [], notes: [`GitLab ${kind} search returned no array.`] };
+      if (!Array.isArray(arr)) return down(`GitLab ${kind} search returned no array.`);
       const marker = kind === "issue" ? "#" : "!";
       // Filter null/non-object elements first so one bad element can't throw and
       // kill the whole angle (mirrors loadEvidence's guard).
@@ -53,7 +54,7 @@ export const gitlab: Provider = {
         });
       return { items, notes: [] };
     } catch {
-      return { items: [], notes: [`GitLab ${kind} search returned an unparseable response.`] };
+      return down(`GitLab ${kind} search returned an unparseable response.`);
     }
   },
 };

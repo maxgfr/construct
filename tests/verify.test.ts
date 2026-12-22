@@ -180,6 +180,19 @@ describe("verifyRun — opt-in command execution (--run-tests)", () => {
     expect(failR.errors.join(" ")).toMatch(/Test command failed \(exit 3\)/);
   });
 
+  it("--strict refuses a build whose tests were never run, because no command is declared", () => {
+    const { run, app, mutate } = setup();
+    writeFileSync(join(app, "app.test.ts"), `it("FR-001 works", () => {});\n`);
+    mutate((p) => {
+      const t = p.tasks.find((x) => x.frIds.includes("FR-001"))!;
+      Object.assign(t, { status: "done", artifacts: ["app.test.ts"], tests: ["app.test.ts"] });
+    });
+    expect(verifyRun(run, { runTests: true }).ok).toBe(true); // a warning, as before
+    const r = verifyRun(run, { runTests: true, strict: true });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join(" ")).toMatch(/executed no command/);
+  });
+
   it("never executes anything without the flag", () => {
     const { run, mutate } = setup();
     const canary = join(dirs[dirs.length - 1]!, "canary.txt");

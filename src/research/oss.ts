@@ -1,8 +1,11 @@
-import { resolveRepo, ensureClone } from "../clone.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { cacheRoot, resolveRepo, ensureClone } from "../clone.js";
 import { walk, readText } from "../walk.js";
 import { providerFor } from "../providers/registry.js";
 import { discover } from "./web.js";
 import { excerptsFromText } from "./fetch.js";
+import { isOffline, OFFLINE_NOTE } from "./cache.js";
 import { pool } from "./pool.js";
 import { SEED_CONCURRENCY } from "../config.js";
 import type { ResearchContext, SourceResult, RawItem } from "../types.js";
@@ -88,6 +91,7 @@ export function languageHistogram(files: { ext: string }[]): [string, number][] 
 // issues/PRs via the host provider. Emits `oss` + `issue` + `pr` evidence.
 export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   const notes: string[] = [];
+  const unavailable: string[] = [];
   // Accept everything resolveRepo understands: full URLs (any host), scp form,
   // host/owner/repo, gitlab subgroups (a/b/c), bare owner/repo shorthand and
   // local checkouts — canonicalising github/gitlab URLs and dropping free text.
@@ -97,11 +101,16 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
     const q = `${ctx.query || ctx.brief.idea} open source github`;
     const d = await discover(q, ctx.webEngine, ctx.perSource);
     notes.push(`OSS discovery via ${d.via} for "${q}".`, ...d.notes);
+    unavailable.push(...d.unavailable);
     seeds = [...new Set(d.urls.map(canonicalRepoUrl).filter((x): x is string => !!x))];
   }
   seeds = seeds.slice(0, 3);
   if (seeds.length === 0) {
-    return [{ source: "oss", items: [], notes: [...notes, "No comparable OSS projects found."] }];
+    // An engine that refused to answer is not a web with no prior art in it.
+    const none = unavailable.length
+      ? "OSS prior art was NOT searched — discovery was unavailable. Name repositories with --seeds (or brief.ossSeeds), or retry later."
+      : "No comparable OSS projects found.";
+    return [{ source: "oss", items: [], notes: [...notes, none], unavailable }];
   }
 
   const ossItems: RawItem[] = [];
@@ -115,13 +124,17 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   // at a time — clones are heavy on disk and network, so this is deliberately
   // narrower than the page-fetch pool — and fold in seed order.
   const perSeed = await pool(seeds, SEED_CONCURRENCY, async (seed) => {
-    const local = { oss: [] as RawItem[], issues: [] as RawItem[], prs: [] as RawItem[], notes: [] as string[] };
+    const local = { oss: [] as RawItem[], issues: [] as RawItem[], prs: [] as RawItem[], notes: [] as string[], down: [] as string[] };
     const ref = resolveRepo(seed);
     let dir: string | undefined;
     try {
+      // `--offline` may read a checkout that is already here, never make one.
+      if (isOffline() && !ref.isLocal && !existsSync(join(cacheRoot(), ref.slug, ".git"))) throw new Error(OFFLINE_NOTE);
       dir = await ensureClone(ref, { refresh: ctx.refresh });
     } catch (e) {
-      local.notes.push(`Could not clone ${ref.raw}: ${(e as Error).message}`);
+      const why = `Could not clone ${ref.raw}: ${(e as Error).message}`;
+      local.notes.push(why);
+      local.down.push(why);
     }
     const repoLabel = ref.owner && ref.repo ? `${ref.owner}/${ref.repo}` : ref.slug;
 
@@ -158,6 +171,7 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
       local.issues.push(...iss.items);
       local.prs.push(...prs.items);
       local.notes.push(...iss.notes, ...prs.notes);
+      local.down.push(...(iss.unavailable ?? []), ...(prs.unavailable ?? []));
     }
     return local;
   });
@@ -167,10 +181,11 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
     issueItems.push(...r.issues);
     prItems.push(...r.prs);
     notes.push(...r.notes);
+    unavailable.push(...r.down);
   }
 
   return [
-    { source: "oss", items: ossItems, notes },
+    { source: "oss", items: ossItems, notes, unavailable },
     { source: "issue", items: issueItems, notes: [] },
     { source: "pr", items: prItems, notes: [] },
   ];

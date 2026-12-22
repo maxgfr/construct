@@ -32,3 +32,10 @@ export {
   type CacheMode as CacheOptions,
   type CacheStats,
 } from "../engine.js";
+
+import { cacheMode as mode } from "../engine.js";
+
+/** Why a source was not asked under `--offline`. */
+export const OFFLINE_NOTE = "not asked (--offline)";
+
+export const isOffline = (): boolean => mode().offline;

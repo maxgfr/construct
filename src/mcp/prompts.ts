@@ -104,7 +104,7 @@ ${CORE_RULE}
 1. \`construct_status\` — find out what exists and what is missing.
 2. \`construct_read\` the brief and the evidence dossier. Read the evidence before writing requirements, not after.
 3. \`construct_analyze\` — it names what is thin and the exact command that fills each gap. Fill the gaps that matter before rendering.
-4. \`construct_render\` (use \`merge: true\` if you are re-rendering over prose you already wrote).
+4. \`construct_render\` once, then write your prose into \`SRD.json\` and render again: the markdown is re-emitted from it, so an edit to a rendered \`.md\` is lost.
 5. \`construct_check\`, then \`construct_review\` to adjudicate each claim against its evidence.
 
 **What a requirement has to be.** Testable: a Given/When/Then whose failure is observable, not "the system should be fast". Scoped: one behaviour, so a build task can implement exactly it. Traceable: it exists because of something in the brief or the evidence, and it says which.

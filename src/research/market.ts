@@ -39,8 +39,10 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
 
   // Fill the remaining per-source budget from open-web discovery.
   const budget = ctx.perSource - items.length;
+  const unavailable: string[] = [];
   if (budget > 0) {
-    const { urls, via, notes: discoveryNotes } = await discover(query, ctx.webEngine, budget);
+    const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query, ctx.webEngine, budget);
+    unavailable.push(...down);
     if (urls.length === 0) {
       notes.push(`Market discovery via ${via}.`, ...discoveryNotes);
     } else {
@@ -50,5 +52,5 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
     }
   }
 
-  return [{ source: "market", items, notes }];
+  return [{ source: "market", items, notes, unavailable }];
 }

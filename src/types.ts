@@ -70,6 +70,9 @@ export interface SourceResult {
   source: SourceKind;
   items: RawItem[];
   notes: string[];
+  // What could NOT be asked (an engine down, blocked or rate-limited, --offline).
+  // Kept apart from `notes` so an outage never reads as "nothing exists".
+  unavailable?: string[];
 }
 
 // Which web-discovery engine to use; "auto" tries searxng → ddg → host.
@@ -116,6 +119,9 @@ export interface DossierMeta {
   evidenceCount: number;
   builtAt: string;
   notes: string[];
+  // Sources that could not be asked on this run: their absence from the dossier
+  // says nothing about the web. Omitted when every source answered.
+  unavailable?: string[];
   // Per-angle wall-clock and network cost. Optional so a hand-written or
   // pre-3.0 meta.json still parses.
   timings?: AngleTiming[];
@@ -307,7 +313,8 @@ export interface ADR {
   context: string;
   decision: string;
   consequences: string;
-  alternatives?: string;
+  // The renderer seeds one string; an authored ADR usually lists several.
+  alternatives?: string | string[];
   evidence: string[];
 }
 

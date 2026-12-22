@@ -380,7 +380,8 @@ export function renderADR(adr: ADR): string {
     adr.consequences,
     ``,
   ];
-  if (adr.alternatives) out.push(`## Alternatives considered`, adr.alternatives, ``);
+  const alternatives = Array.isArray(adr.alternatives) ? adr.alternatives.map((a) => `- ${a}`).join("\n") : adr.alternatives;
+  if (alternatives) out.push(`## Alternatives considered`, alternatives, ``);
   return out.join("\n");
 }
 

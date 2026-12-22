@@ -21,6 +21,8 @@ before 3.0 may renumber once on the first re-run — re-check citations then.
   it appears in `<run>/evidence/EVIDENCE.md` / `evidence.json`.
 - Stack them for multiple sources: `… because competitors X and Y both do this
   [E3][E7].`
+- An id written into prose (a description, a criterion, a metric) is a citation
+  too: `review` emits a pair for it and `check` reports it when it dangles.
 - Put the citation **next to the claim it supports**, not at the end of a
   paragraph. Each claim carries its own evidence.
 
@@ -43,8 +45,8 @@ The renderer attaches ids to these fields (and you add more during authoring):
   `research-playbook.md`), mark it an assumption, or raise it as an
   `openQuestion` — never invent an `[E#]`.
 - A dangling `[E#]` (one not in `evidence.json`) shows up in the coverage report
-  as a warning. It won't fail the build, but fix it — it means a citation lost
-  its evidence.
+  as a warning, and fails `check --semantic`: nothing supports it. Fix it — a
+  citation lost its evidence, or was never real.
 
 ## What `check` reports (advisory)
 

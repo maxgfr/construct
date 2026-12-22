@@ -42,6 +42,11 @@ export function authorSRD(runDir: string): SRD {
     iface.summary = `HTTP JSON boundary: GET /${iface.name.toLowerCase().replace(/\W+/g, "-")} returns 200 with a paged list, 503 when the upstream is unreachable.`;
   }
 
+  for (const adr of srd.architecture.adrs) {
+    if (/^(No explicit alternative stack|Alternative stacks were considered)/.test(String(adr.alternatives)))
+      adr.alternatives = "Rails with PostgreSQL: rejected, nobody on the team has shipped it.";
+  }
+
   srd.product.metrics = srd.product.metrics.map((m, i) =>
     /^Define a measurable launch success metric\.$/.test(m) ? `${i + 1},000 monthly active installs within 12 months` : m,
   );

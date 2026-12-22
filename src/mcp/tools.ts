@@ -78,13 +78,13 @@ export const TOOLS: ToolDecl[] = [
     title: "Render the SRD suite",
     description:
       "Write the SRD tree from the brief and the evidence: vision, scope, functional requirements with Given/When/Then acceptance criteria, NFRs, data " +
-      "model, interfaces, ADRs, build plan and traceability. `merge: true` preserves the prose you enriched; without it, generated sections are rebuilt.",
+      "model, interfaces, ADRs, build plan and traceability. Once SRD.json exists it is the source: edit it, then call this again to re-emit the tree.",
     inputSchema: {
       type: "object",
       properties: {
         run: runProp,
-        level: { type: "string", enum: ["light", "complex"], description: "How much structure to emit. Default: complex." },
-        merge: { type: "boolean", description: "Preserve enriched prose instead of overwriting it." },
+        level: { type: "string", enum: ["light", "complex"], description: "How much structure the FIRST render emits. Default: complex." },
+        merge: { type: "boolean", description: "Also emit a single-file SRD.md bundle." },
         prd: { type: "boolean", description: "Also emit one PRD per functional requirement." },
       },
       required: ["run"],
@@ -101,7 +101,7 @@ export const TOOLS: ToolDecl[] = [
       type: "object",
       properties: {
         run: runProp,
-        min_grounding: { type: "number", description: "Report grounding coverage below this share, 0..1. Advisory — it never fails the run." },
+        min_grounding: { type: "number", description: "Opt-in gate: ok:false when less than this share (0..1) of requirements and decisions cite evidence." },
         semantic: { type: "boolean", description: "Also fold in the recorded review verdicts." },
         allow_unverified: { type: "boolean", description: "With semantic, warn instead of failing when no verdicts exist yet." },
       },

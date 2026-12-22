@@ -1,3 +1,5 @@
+import { shq } from "./engine.js";
+
 // Running a local command now comes from the vendored webindex engine.
 //
 // Adopted with v1.14.0. The copy that was here differed in three ways and each
@@ -28,3 +30,12 @@ export { type ShResult, sh, shAsync, have } from "./engine.js";
 // about length and normalisation — which for an on-disk cache key means one
 // repository under three different names.
 export { keywords, rankedKeywords, isStopword, slugify } from "./engine.js";
+
+/**
+ * One shell word. The commands this tool prints are pasted into a shell, or run
+ * by a subagent, and a run folder is allowed to hold spaces, quotes or `$`.
+ * Paths that need no quoting stay bare, so the common case reads as before.
+ */
+export function shellArg(s: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : shq(s);
+}

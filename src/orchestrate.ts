@@ -21,6 +21,7 @@ import {
 } from "./orchestrate-templates.js";
 import { loadPlan, readyFrontier } from "./plan.js";
 import { srdManifestPath } from "./srd.js";
+import { shellArg } from "./util.js";
 import type { ADR, ClaimEvidencePair, EvidenceItem, SRD } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -53,7 +54,7 @@ function researchUnits(runDir: string, engineAbs: string): string[] | null {
       ...r.unminedSeeds.map((s) => `oss seed: ${s} yielded no mined evidence`),
     ];
     return labels.map((label, i) => {
-      const drill = r.suggestions[i]?.replace(/^construct /, `node ${engineAbs} `);
+      const drill = r.suggestions[i]?.replace(/^construct /, () => `node ${shellArg(engineAbs)} `);
       return drill ? `${label} → drill: ${drill}` : label;
     });
   } catch {
@@ -101,15 +102,15 @@ const RESEARCH: PhaseDefinition<unknown> = {
   // and each id carries its own drill command — which is why the engine hands
   // `ids` the run and the engine path (webindex v1.16.0).
   ids: (_parsed, run, engineAbs) => researchUnits(run, engineAbs) ?? undefined,
-  prerequisite: (run, engineAbs) => `node ${engineAbs} research --out ${run}`,
+  prerequisite: (run, engineAbs) => `node ${shellArg(engineAbs)} research --out ${shellArg(run)}`,
   role: "researcher",
   title: "Research fan-out",
   schema: RESEARCH_SCHEMA,
   batchSize: 8,
   description: (n) => `Research the ${n} evidence gap(s) construct analyze found (fan-out; the orchestrator folds URLs into ONE pinned research re-run)`,
   applyHint: (run, engineAbs) => [
-    `node ${engineAbs} research --out ${run} --angles market,oss,tech --url <u1,u2,...> [--docs-url <d,...>]`,
-    `node ${engineAbs} analyze --out ${run}`,
+    `node ${shellArg(engineAbs)} research --out ${shellArg(run)} --angles market,oss,tech --url <u1,u2,...> [--docs-url <d,...>]`,
+    `node ${shellArg(engineAbs)} analyze --out ${shellArg(run)}`,
   ],
 };
 
@@ -120,14 +121,17 @@ const CLAIM_REVIEW: PhaseDefinition<{ pairs?: ClaimEvidencePair[] }> = {
     Array.isArray(todo?.pairs)
       ? todo.pairs.filter((p) => !!p && typeof p.claimId === "string" && typeof p.evidenceId === "string").map((p) => `${p.claimId}::${p.evidenceId}`)
       : undefined,
-  prerequisite: (run, engineAbs) => `node ${engineAbs} review --out ${run}`,
+  prerequisite: (run, engineAbs) => `node ${shellArg(engineAbs)} review --out ${shellArg(run)}`,
   role: "claim-reviewer",
   title: "Claim review",
   schema: CLAIM_REVIEW_SCHEMA,
   batchSize: 8,
   description: (n) =>
     `Adversarially verify the ${n} claim↔evidence pair(s) of a construct SRD (skeptic fan-out; the orchestrator folds the verdicts and gates)`,
-  applyHint: (run, engineAbs) => [`node ${engineAbs} review --apply verdicts.json --out ${run}`, `node ${engineAbs} check --out ${run} --semantic`],
+  applyHint: (run, engineAbs) => [
+    `node ${shellArg(engineAbs)} review --apply verdicts.json --out ${shellArg(run)}`,
+    `node ${shellArg(engineAbs)} check --out ${shellArg(run)} --semantic`,
+  ],
 };
 
 const ADR_JUDGES: PhaseDefinition<SRD> = {
@@ -138,13 +142,13 @@ const ADR_JUDGES: PhaseDefinition<SRD> = {
     const ids = srd && Array.isArray(srd.architecture?.adrs) ? srd.architecture.adrs.map((a) => a.id) : [];
     return ids.length ? ids : undefined;
   },
-  prerequisite: (run, engineAbs) => `node ${engineAbs} render --out ${run} --level complex`,
+  prerequisite: (run, engineAbs) => `node ${shellArg(engineAbs)} render --out ${shellArg(run)} --level complex`,
   role: "adr-judge",
   title: "Judge panel",
   schema: ADR_JUDGE_SCHEMA,
   batchSize: 1,
   description: () => "Judge ONE contested ADR through the 3-lens panel (feasibility / operations & cost / user value); majority reduce",
-  applyHint: (run, engineAbs) => [`node ${engineAbs} render --out ${run} --from-srd`],
+  applyHint: (run, engineAbs) => [`node ${shellArg(engineAbs)} render --out ${shellArg(run)} --from-srd`],
 };
 
 const BUILD: PhaseDefinition<unknown> = {
@@ -154,7 +158,7 @@ const BUILD: PhaseDefinition<unknown> = {
     const plan = loadPlan(run);
     return plan ? readyFrontier(plan).frontier : undefined;
   },
-  prerequisite: (run, engineAbs) => `node ${engineAbs} render --out ${run} --level complex`,
+  prerequisite: (run, engineAbs) => `node ${shellArg(engineAbs)} render --out ${shellArg(run)} --level complex`,
   role: "builder",
   title: "Build frontier",
   schema: BUILDER_SCHEMA,
@@ -164,7 +168,7 @@ const BUILD: PhaseDefinition<unknown> = {
   // same checkout and they overwrite each other's work.
   agentOpts: " isolation: 'worktree',",
   collapseFloor: () => 1,
-  applyHint: (run, engineAbs) => [`node ${engineAbs} verify --out ${run}`],
+  applyHint: (run, engineAbs) => [`node ${shellArg(engineAbs)} verify --out ${shellArg(run)}`],
 };
 
 // biome-ignore lint/suspicious/noExplicitAny: four differently-typed worklists in one table, which is the real shape
@@ -225,7 +229,7 @@ export function emitOrchestration(runDir: string, engineAbs: string, opts: Engin
     const notices: string[] = [];
     if (adrPhase?.ready) {
       notices.push(
-        `phase "adr-judges": not emitted by default (a 3-lens panel over ONE contested ADR) — emit it explicitly: orchestrate --out ${run} --phase adr-judges --adr <id> (this run's ADRs: ${adrPhase.ids.join(", ")}).`,
+        `phase "adr-judges": not emitted by default (a 3-lens panel over ONE contested ADR) — emit it explicitly: orchestrate --out ${shellArg(run)} --phase adr-judges --adr <id> (this run's ADRs: ${adrPhase.ids.join(", ")}).`,
       );
     }
     const res = engineOrchestrateRun(
@@ -240,7 +244,8 @@ export function emitOrchestration(runDir: string, engineAbs: string, opts: Engin
 
   if (opts.phase === "adr-judges") {
     const ph = adrPhase;
-    if (!ph?.ready) return err([`phase "adr-judges" is not ready — render the SRD first: node ${engineAbs} render --out ${run} --level complex`]);
+    if (!ph?.ready)
+      return err([`phase "adr-judges" is not ready — render the SRD first: node ${shellArg(engineAbs)} render --out ${shellArg(run)} --level complex`]);
     const available = `this run's ADRs: ${ph.ids.join(", ")}`;
     if (!opts.adr) {
       return err([

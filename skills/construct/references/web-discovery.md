@@ -14,9 +14,11 @@ page), **extraction** turns a page into text (the last section).
    `http://localhost:8888`, override with `CONSTRUCT_SEARXNG`), it's queried over
    HTTP (`/search?format=json`). Self-hosted metasearch, no key, nothing leaves
    the machine. Brought up by `construct semantic up` (see `semantic-setup.md`).
-2. **DuckDuckGo HTML (no Docker).** Scrapes `html.duckduckgo.com/html` and
-   decodes the real URLs from DDG's redirector. Autonomous and keyless; a bit
-   fragile if DDG changes its markup.
+2. **Public keyless engines (no Docker).** DuckDuckGo, then DuckDuckGo Lite,
+   then Mojeek: the first one that serves a result page wins, and an empty result
+   page is an answer. They often refuse automated clients; an engine that did is
+   named, left alone for five minutes, and never reported as "no results".
+   `CONSTRUCT_ENGINES=<list|off>` narrows or disables this layer.
 3. **The agent's built-in web search (host).** If neither keyless engine returns
    results, the angle emits a note telling you to use your host's built-in **web
    search** tool to find
@@ -30,7 +32,7 @@ page), **extraction** turns a page into text (the last section).
 
 `--web-engine searxng|ddg|host|firecrawl|auto`:
 - `searxng` — only the local instance (errors with a hint if it's down).
-- `ddg` — only DuckDuckGo scraping.
+- `ddg` — only DuckDuckGo (HTML, then Lite).
 - `host` — skip keyless discovery; just emit the web-search hint (use when you
   want to drive discovery yourself with the agent's built-in web search and feed
   `--url`). `claude` is still accepted as a deprecated alias of `host`.
@@ -38,7 +40,16 @@ page), **extraction** turns a page into text (the last section).
   `searxng` container, then to DuckDuckGo, internally). **Explicit only** — it
   rides on the heavy `extract` Docker profile, so `auto` never probes it. Worth
   pinning when the extraction stack is already up.
-- `auto` (default) — SearXNG → DuckDuckGo → host web-search hint. Unchanged.
+- `auto` (default) — SearXNG → DuckDuckGo → DuckDuckGo Lite → Mojeek → host
+  web-search hint.
+
+## An outage is not an empty web
+
+Whatever could not be asked (an engine that refused, a rate-limited API, a clone
+that failed, everything under `--offline`) is listed on stderr as `not searched:`,
+at the top of `EVIDENCE.md` as **Incomplete**, and in `meta.json` as
+`unavailable`. Then write "not searched", never "no competitor" or "no prior
+art", and retry or pin pages found with your own web search.
 
 ## Grounding specific pages
 

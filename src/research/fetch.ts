@@ -1,5 +1,6 @@
 import type { EvidenceItem } from "../types.js";
-import { excerptWindows } from "../engine.js";
+import { excerptWindows, httpGet, type HttpResult } from "../engine.js";
+import { isOffline, OFFLINE_NOTE } from "./cache.js";
 
 type RawItem = Omit<EvidenceItem, "id">;
 
@@ -49,6 +50,18 @@ export {
   stripConsentBoilerplate,
   type HttpResult,
 } from "../engine.js";
+
+/**
+ * The engine's httpGet, honouring `--offline`.
+ *
+ * Only the page cache checks the offline flag upstream, so discovery and the
+ * issue/StackOverflow APIs (which are not cached) went to the network on a run
+ * the user had asked to keep off it.
+ */
+export async function getUnlessOffline(...args: Parameters<typeof httpGet>): Promise<HttpResult> {
+  if (isOffline()) return { ok: false, status: 0, body: "", contentType: "", url: args[0], error: OFFLINE_NOTE };
+  return httpGet(...args);
+}
 
 /**
  * Turn fetched page text into ranked evidence excerpts around the question's

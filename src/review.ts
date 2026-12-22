@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { keywords } from "./util.js";
+import { keywords, shellArg } from "./util.js";
 import { srdManifestPath } from "./srd.js";
 import type { ClaimEvidencePair, ClaimVerdict, ClaimVerifyResult, EvidenceItem, SRD, VerdictKind } from "./types.js";
 
@@ -52,7 +52,14 @@ function srdClaims(srd: SRD): { id: string; kind: ClaimEvidencePair["kind"]; tex
   }
   srd.competitive.competitors.forEach((c, i) => out.push({ id: `COMP-${i + 1}`, kind: "competitor", text: `${c.name}: ${c.note}`, ev: c.evidence }));
   srd.competitive.oss.forEach((o, i) => out.push({ id: `OSS-${i + 1}`, kind: "oss", text: `${o.name}: ${o.note}`, ev: o.evidence }));
-  return out;
+  // An id written into the claim's own prose is a citation like any other: the
+  // example SRD cites its acceptance criteria that way.
+  return out.map((c) => ({ ...c, ev: [...new Set([...c.ev, ...inlineCitations(c.text)])] }));
+}
+
+/** The `[E1]` / `[E1, E2]` citations written into prose. */
+export function inlineCitations(text: string): string[] {
+  return [...text.matchAll(/\[(E\d+(?:\s*,\s*E\d+)*)\]/g)].flatMap((m) => m[1]!.split(",").map((id) => id.trim()));
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +380,7 @@ export function applyVerdicts(runDir: string, verdictsPath: string): ClaimVerify
       throw new Error(
         `${stale.length} verdict(s) judge claim/evidence content that has CHANGED since the worklist was generated: ${shown}${more} — ` +
           `the SRD or its dossier was edited after the review (SRD.generatedAt alone does not detect this, since \`render --from-srd\` preserves it). ` +
-          `VERIFY.json was NOT written: re-run \`construct review --out ${runDir}\` and re-adjudicate the refreshed worklist.`,
+          `VERIFY.json was NOT written: re-run \`construct review --out ${shellArg(runDir)}\` and re-adjudicate the refreshed worklist.`,
       );
     }
 
@@ -395,7 +402,7 @@ export function applyVerdicts(runDir: string, verdictsPath: string): ClaimVerify
         throw new Error(
           `${added.length} claim↔evidence pair(s) are cited by the SRD but absent from the worklist these verdicts came from: ${shown}${more} — ` +
             `the SRD gained citations after \`construct review\` ran, so the worklist no longer describes the run. ` +
-            `VERIFY.json was NOT written: re-run \`construct review --out ${runDir}\` and adjudicate the refreshed worklist.`,
+            `VERIFY.json was NOT written: re-run \`construct review --out ${shellArg(runDir)}\` and adjudicate the refreshed worklist.`,
         );
       }
     }

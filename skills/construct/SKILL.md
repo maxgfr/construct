@@ -145,8 +145,9 @@ Three behaviours worth knowing before they surprise you:
 - **`--prd` is sticky.** A later `render` that omits it **refuses to run** rather
   than destroy `requirements/prd/` — re-pass `--prd`, or `--no-prd` to delete it
   deliberately.
-- **`check --semantic` is fail-closed.** A missing, unreadable or incompletely
-  adjudicated `VERIFY.json` FAILS, as does one adjudicated against a different
+- **`check --semantic` is fail-closed.** A citation that resolves to no evidence, an
+  SRD that cites nothing, and a missing, unreadable or incompletely
+  adjudicated `VERIFY.json` all FAIL, as does one adjudicated against a different
   render. `--allow-unverified` degrades that to a warning — say so when you use it.
 - **`check` hard-fails at `complex` on renderer scaffold.** That level certifies
   build-readiness; un-authored acceptance criteria certify nothing.
@@ -154,7 +155,8 @@ Three behaviours worth knowing before they surprise you:
 
 **Conventions.** `--out <run>` (alias `--run`); `--q <focus>` (alias
 `--question`). `--refresh` ignores the page cache and re-clones OSS repos;
-`--offline` works from the cache alone and reports a miss honestly.
+`--offline` works from the page cache and existing clones alone, asks no search
+engine or API, and reports each miss.
 `--web-engine auto|searxng|ddg|host|firecrawl` pins discovery (`host` hands it to
 your built-in web search; `claude` is a deprecated alias of `host`; `firecrawl` is
 explicit-only — `auto` never probes it); `--firecrawl <url|off>` points the
@@ -350,6 +352,7 @@ loop to completion; only pause to ask the user a real decision.
 | `render` refuses: "requirements/prd exists" | A previous render used `--prd`. Re-pass `--prd` to regenerate it, or `--no-prd` to delete it deliberately. |
 | `check --semantic` exits 1 with no obvious cause | It is fail-closed. Run `review`, adjudicate every pair, `review --apply`, *then* `--semantic`. A re-render since the review also invalidates it. |
 | `orchestrate --phase <p>` exits 2 | That phase's worklist does not exist yet; the message names the command that produces it. |
+| `research` prints `not searched:` | An engine or API refused or was down. That is not "nothing exists": never write it as an absence. Retry later, or pin pages from your own web search with `research --url <u,...>`. |
 | Research returns nothing | Sharpen vague `candidateTech`/`competitors` and re-run. Then use your own web search and pin the pages: `research --url <u,...>`. **Stop after two empty attempts** — record an assumption or an `openQuestion` and move on. A thin, honest SRD beats a fabricated citation. |
 | Tests reference FR ids the SRD no longer has | A re-render renumbered them. Retag the tests; `verify` lists the stale ids. |
 | A run is unexpectedly slow | `construct cache status`. A cold cache costs a full fetch per page; `--offline` works from the cache alone. Per-angle cost is in `evidence/meta.json` and at the foot of `EVIDENCE.md`. |

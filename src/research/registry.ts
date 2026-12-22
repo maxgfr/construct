@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ResearchContext, SourceResult, SourceKind, EvidenceItem, DossierMeta } from "../types.js";
 import { marketAngle } from "./market.js";
@@ -36,7 +37,14 @@ export async function runAngles(ctx: ResearchContext): Promise<{ results: Source
         try {
           return await HANDLERS[a](ctx);
         } catch (e) {
-          return [{ source: ANGLE_SOURCE[a], items: [], notes: [`${a} angle failed: ${(e as Error).message}`] }];
+          return [
+            {
+              source: ANGLE_SOURCE[a],
+              items: [],
+              notes: [`${a} angle failed: ${(e as Error).message}`],
+              unavailable: [`${a} angle failed: ${(e as Error).message}`],
+            },
+          ];
         }
       }),
     ),
@@ -78,11 +86,23 @@ export function capSource(r: SourceResult, perSource: number): SourceResult {
   return { ...r, items: kept, notes };
 }
 
+/** The evidence ids already on disk, or none when there is no readable dossier. */
+function idsIn(dir: string): string[] {
+  try {
+    const prev = JSON.parse(readFileSync(join(dir, "evidence.json"), "utf8")) as { id?: unknown }[];
+    return prev.map((e) => e?.id).filter((id): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
+}
+
 export interface ResearchOutcome {
   dir: string;
   evidence: EvidenceItem[];
   meta: DossierMeta;
   paths: DossierPaths;
+  /** Ids the previous dossier held and this one does not: citations to them now dangle. */
+  lost: string[];
 }
 
 // Full research run: gather evidence across angles, cap per source, assign
@@ -109,6 +129,9 @@ export async function runResearch(ctx: ResearchContext, builtAt: string): Promis
     timings,
     fingerprint: evidenceFingerprint(evidence),
   };
+  const unavailable = [...new Set(capped.flatMap((r) => r.unavailable ?? []))];
+  if (unavailable.length) meta.unavailable = unavailable;
+  const lost = idsIn(dir).filter((id) => !evidence.some((e) => e.id === id));
   const paths = writeDossier(dir, evidence, meta, ledger);
-  return { dir, evidence, meta, paths };
+  return { dir, evidence, meta, paths, lost };
 }

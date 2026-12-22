@@ -205,6 +205,11 @@ function nfrFor(category: string): { statement: string; metric: string } {
   );
 }
 
+/** Is this NFR's metric still the figure the renderer seeded for its category? */
+export function isDefaultNfrMetric(n: NFR): boolean {
+  return !!n.metric && n.metric.startsWith(nfrFor(n.category).metric);
+}
+
 function priorityOf(p: Priority | undefined): Priority {
   return p === "must" || p === "should" || p === "could" ? p : "should";
 }
@@ -993,11 +998,11 @@ function firstSentence(s: string): string {
 }
 
 function timeTokenFromGoals(goals: string[]): string | undefined {
-  for (const g of goals) {
-    const m = /\b(?:in |under |within )?(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i.exec(g);
-    if (m) return `complete the primary task in under ${m[1]} ${m[2]!.toLowerCase()}`;
-  }
-  return undefined;
+  // Quoted verbatim. This used to be rewritten as "complete the primary task in
+  // under N", which turned "alert within 2 minutes of an outage" into a
+  // requirement nobody had asked for.
+  const g = goals.find((goal) => /\b\d+\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i.test(goal));
+  return g?.trim().replace(/[.\s]+$/, "");
 }
 
 function briefText(brief: Brief): string {

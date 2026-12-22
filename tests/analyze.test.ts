@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,7 +106,18 @@ describe("analyzeRun — the post-research gap signal", () => {
   it("keeps a free-text OSS seed as its own drill query when it is not a resolvable repo", () => {
     const r = analyzeRun(makeRun({ briefOverride: { ossSeeds: ["some vague idea, not a repo"] } }));
     expect(r.unminedSeeds).toContain("some vague idea, not a repo");
-    expect(r.suggestions.join("\n")).toMatch(/construct oss --out .* --seeds some vague idea, not a repo/);
+    expect(r.suggestions.join("\n")).toMatch(/construct oss --out .* --seeds 'some vague idea, not a repo'/);
+  });
+
+  it("quotes the run path and the seed, so a drill survives the shell it is pasted into", () => {
+    const base = mkdtempSync(join(tmpdir(), "con-sp-"));
+    dirs.push(base);
+    const run = join(base, "mon idée");
+    cpSync(makeRun({ briefOverride: { ossSeeds: ["x; touch pwned"] } }), run, { recursive: true });
+    const text = analyzeRun(run).suggestions.join("\n");
+    expect(text).toContain(`--out '${run}'`);
+    expect(text).not.toMatch(/--out \S*mon idée --/);
+    expect(text).toContain("--seeds 'x; touch pwned'");
   });
 
   it("is deterministic for the same inputs", () => {

@@ -12,6 +12,10 @@ import { afterAll } from "vitest";
 const dir = mkdtempSync(join(tmpdir(), "construct-test-cache-"));
 process.env.CONSTRUCT_CACHE_DIR = dir;
 
+// The engine materialises its docker compose stack under ~/.cache/skills. The
+// stack tests really write those files, so keep them out of the real home too.
+process.env.ULTRA_STACK_CACHE_DIR = join(dir, "stack");
+
 // The Firecrawl extraction layer probes http://localhost:3002 by default. A
 // developer who happens to have the `extract` profile running would otherwise
 // get a different extractor — and different fetch call counts — than CI. Off by

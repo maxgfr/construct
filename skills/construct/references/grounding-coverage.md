@@ -3,7 +3,7 @@
 `construct check --out <run>` runs two independent passes:
 
 1. **Structural gate (HARD).** Fails the build (exit ≠ 0) on an incomplete SRD:
-   unresolved `🧠`/TODO, an FR with no acceptance criteria, a dangling
+   unresolved `🧠`, an FR with no acceptance criteria, a dangling
    entity/interface/NFR reference, a missing required NFR category, or a
    malformed ADR. This must pass.
 2. **Grounding coverage (ADVISORY).** Never changes the exit code. It tells you
@@ -26,7 +26,8 @@ Grounding coverage (advisory — does not fail the build):
 - **functional / non-functional / decisions** — the fraction of FRs / NFRs / ADRs
   carrying at least one citation that resolves to `evidence.json`.
 - **citations / resolved** — total `[E#]` referenced by the SRD vs. how many
-  resolve. A gap means **dangling** ids (evidence that moved or was removed).
+  resolve. A gap means **dangling** ids (evidence that moved, was removed or
+  never existed): a warning here, a failure under `check --semantic`.
 - **uncited evidence** — items in the dossier nothing in the SRD references.
   Informational: maybe irrelevant, maybe a missed insight worth using.
 

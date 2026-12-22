@@ -29,8 +29,8 @@ read a green gate as "these seven hold".
 
 - **Scaffold findings are errors at `--level complex`.** These match text *only
   the renderer emits* — the four `concreteOutcome` branches, both `failurePath`
-  variants, the seeded interface contract, the default success metric, the
-  default assumption. Zero false positives by construction, the same reasoning
+  variants, the seeded interface contract, the stack ADR's seeded alternatives,
+  the default success metric, the default assumption. Zero false positives by construction, the same reasoning
   that lets an unresolved 🧠 hard-fail. And `complex` is the level that claims
   build-readiness: an SRD whose criteria nobody wrote certifies nothing. At
   `light` the same findings warn.
@@ -38,6 +38,10 @@ read a green gate as "these seven hold".
   so they can be wrong. A heuristic that blocks a build is a heuristic people
   learn to route around — and the moment it is routed around, it stops catching
   the real ones.
+
+- **Default NFR figures warn.** "99.9%", "p95 < 300 ms" and the like are seeded by
+  the renderer per category. One can be the right target, so it does not fail the
+  gate; but nobody asked for it until you say where it comes from.
 
 So: a green `complex` gate means *no renderer scaffold survives*. It does not
 mean the requirements are good. That judgement is still yours, and the

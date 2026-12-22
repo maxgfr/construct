@@ -1,10 +1,11 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderSRD } from "../src/render.js";
+import { renderFromSRD, renderSRD } from "../src/render.js";
 import { checkRun, formatCheckReport } from "../src/check.js";
+import { applyVerdicts, runReview } from "../src/review.js";
 import { srdManifestPath } from "../src/srd.js";
 import { DESIGN_TOKENS_SEEDED_BANNER } from "../src/types.js";
 import { authorSRD } from "./helpers/author.js";
@@ -580,5 +581,91 @@ describe("checkRun — placeholder words vs decisions", () => {
     );
     expect(r.ok).toBe(true);
     expect(r.structural.errors.join(" ")).not.toMatch(/Unresolved decision/);
+  });
+});
+
+describe("checkRun — invented citations and figures", () => {
+  // Adjudicate every pair the engine emits as supported: whatever still passes
+  // after that is what the gate itself lets through.
+  function rubberStamp(dir: string): void {
+    const { pairs } = runReview(dir);
+    const file = join(dir, "verdicts.json");
+    writeFileSync(file, JSON.stringify(pairs.map((p) => ({ ...p, verdict: "supported", note: "ok" }))));
+    applyVerdicts(dir, file);
+  }
+  const cite = (srd: SRD, ids: string[]) => {
+    for (const x of [...srd.functional, ...srd.nonFunctional]) x.rationaleEvidence = ids;
+    for (const x of [...srd.architecture.adrs, ...srd.competitive.competitors, ...srd.competitive.oss]) x.evidence = ids;
+    for (const m of srd.buildPlan) m.risks = [];
+  };
+
+  it("--semantic passes when every citation resolves and is supported", () => {
+    const dir = renderRun();
+    rubberStamp(dir);
+    expect(checkRun(dir, { semantic: true })).toMatchObject({ ok: true });
+  });
+
+  it("--semantic refuses an SRD whose citations resolve to nothing", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => {
+      cite(s, ["E999"]);
+      s.functional[0]!.rationaleEvidence = ["E1"];
+    });
+    rubberStamp(dir);
+    const r = checkRun(dir, { semantic: true });
+    expect(r.ok).toBe(false);
+    expect(r.semanticError).toMatch(/resolve to no evidence.*E999/);
+    expect(checkRun(dir, { semantic: true, allowUnverified: true }).ok).toBe(true);
+  });
+
+  it("--semantic does not PASS an SRD that cites nothing", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => cite(s, []));
+    rubberStamp(dir);
+    const r = checkRun(dir, { semantic: true });
+    expect(r.ok).toBe(false);
+    expect(r.semanticError).toMatch(/cites no evidence/);
+  });
+
+  it("sees a citation written into the prose, invented or real", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => {
+      s.functional[0]!.rationaleEvidence = [];
+      s.functional[0]!.description = "73% of teams need this [E998, E2].";
+    });
+    expect(checkRun(dir).coverage.dangling).toEqual(["E998"]);
+    expect(runReview(dir).pairs.some((p) => p.claimId === "FR-001" && p.evidenceId === "E2")).toBe(true);
+  });
+
+  it("names the NFR figures the renderer made up", () => {
+    const warnings = (dir: string) => checkRun(dir).structural.warnings.join("\n");
+    const dir = renderRun();
+    expect(warnings(dir)).toMatch(/default figures.*NFR-003/);
+    mutateSRD(dir, (s) => s.nonFunctional.forEach((n) => (n.metric = "Restore from last night's backup in under 30 minutes.")));
+    expect(warnings(dir)).not.toMatch(/default figures/);
+  });
+
+  it("refuses a complex SRD whose stack ADR still says to go and compare one", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => (s.architecture.adrs[0]!.alternatives = "Alternative stacks were considered but not selected."));
+    expect(checkRun(dir).structural.errors.join("\n")).toMatch(/ADR 0001 alternatives/);
+  });
+
+  it("accepts and renders several alternatives", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => (s.architecture.adrs[0]!.alternatives = ["Rails: nobody ships it here.", "Go: no ORM the team knows."]));
+    renderFromSRD(dir, { merge: false, prd: false });
+    expect(checkRun(dir).ok).toBe(true);
+    const adrs = join(dir, "architecture", "decisions");
+    const text = readFileSync(join(adrs, readdirSync(adrs).sort()[0]!), "utf8");
+    expect(text).toContain("- Rails: nobody ships it here.\n- Go: no ORM the team knows.");
+  });
+
+  it("quotes the user's goal instead of turning it into another requirement", () => {
+    const dir = renderRun({ briefOverride: { goals: ["Alert within 2 minutes of an outage."] } });
+    const srd = JSON.parse(readFileSync(srdManifestPath(dir), "utf8")) as SRD;
+    const metric = srd.nonFunctional.find((n) => n.category === "performance")!.metric;
+    expect(metric).toContain("Honour the product goal: Alert within 2 minutes of an outage.");
+    expect(metric).not.toMatch(/primary task/);
   });
 });

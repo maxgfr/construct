@@ -23,7 +23,7 @@ by Conventional Commits.
 
 1. **Interview** the user about the product (one question at a time) → `brief.json`.
 2. **Research** the idea across keyless angles → an evidence dossier with `[E#]` ids:
-   - **market** — competitors & positioning (SearXNG → DuckDuckGo → your agent's built-in web search;
+   - **market** — competitors & positioning (SearXNG → DuckDuckGo → Mojeek → your agent's built-in web search;
      pages cleaned through a local Firecrawl when its stack is up),
    - **oss** — comparable open-source projects + their issues/PRs (GitHub/GitLab),
    - **tech** — candidate-technology docs + StackOverflow pitfalls,
@@ -97,7 +97,7 @@ VERIFY.md · VERIFY.todo.json · VERIFY.json (claim-support review, from `review
 
 `construct check` separates the two axes. The **structural gate** fails the build
 on an incomplete SRD (unresolved `🧠` decisions, an FR with no acceptance
-criteria, a dangling reference, a missing required NFR category, a malformed
+criteria, a dangling entity/interface/NFR reference, a missing required NFR category, a malformed
 ADR). The **grounding coverage** is a report — it tells you how well-cited the
 SRD is so you can invest research where it matters, but it never fails the build
 by default. When you *do* want it enforced, `--min-grounding <0-100>` opts into
@@ -108,7 +108,7 @@ builds a claim↔evidence worklist (one pair per cited `[E#]`); an agent (or a
 fan-out of skeptic subagents — see `references/orchestration.md`) adjudicates
 each as `supported | partial | refuted | unsupported`, and `check --semantic`
 turns that into a third opt-in gate that fails on a refuted or unsupported
-claim.
+claim, and on a citation that resolves to no evidence.
 
 ## Use it as an MCP server
 
@@ -177,7 +177,7 @@ Each states the thing the gates cannot: **the rigor is yours**. A green
 
 ### Resources — the skill's own documentation
 
-`SKILL.md` and all 19 `references/*.md` are served under `skill://`, read off
+`SKILL.md` and all 20 `references/*.md` are served under `skill://`, read off
 disk at request time — so a documentation fix reaches every client without a
 rebuild.
 
@@ -231,14 +231,14 @@ MIT © maxgfr
 ## PDF sources
 
 A `.pdf` URL or an `application/pdf` response goes through an **extractor
-ladder** (`src/research/pdf/`): `npx @firecrawl/pdf-inspector@1` → `npx @firecrawl/anydoc@0.1` (the PDF on
+ladder** (`src/research/pdf.ts`, in the shared engine): `npx @firecrawl/pdf-inspector@1` → `npx @firecrawl/anydoc@0.1` (the PDF on
 stdin, in a child process) → the self-hosted Firecrawl → `pdftotext` → a
 built-in dependency-free reader — stopping at the first rung whose output passes
 a quality gate, and REFUSING rather than quoting a PDF none of them could read.
 
 **Office documents** — `.docx`/`.doc`/`.odt`/`.rtf`, `.pptx`/`.ppt`/`.odp`,
 `.xlsx`/`.xls`/`.ods`, `.epub`, `.csv` — go through their own two-rung ladder
-(`src/research/doc/`): `npx @firecrawl/anydoc@0.1` (the bytes on stdin, converted to
+(`src/research/doc.ts`): `npx @firecrawl/anydoc@0.1` (the bytes on stdin, converted to
 GitHub-Flavored Markdown) → the self-hosted Firecrawl. Same gate, same refusal.
 
 The refusal is the point: these are ZIP and OLE containers, so the fall-through

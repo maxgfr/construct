@@ -256,6 +256,13 @@ export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResul
         if (!r.ok) errors.push(`${t.id} verify command failed (exit ${r.exitCode}): ${cmd}`);
       }
     }
+    // `--run-tests --strict` is the milestone gate: with built tasks and nothing
+    // executed, a pass would certify a test run that never happened.
+    if (opts.strict && doneTasks.length && !commandResults.length && !opts.acceptance) {
+      errors.push(
+        `--run-tests --strict executed no command: ${doneTasks.length} task(s) are done but neither conventions.testCommand nor any verify.commands is set.`,
+      );
+    }
   }
 
   const ok = errors.length === 0;

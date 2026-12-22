@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { discover, resetDiscoveryProbes, webFetchUrls } from "../src/research/web.js";
 import { marketAngle } from "../src/research/market.js";
 import { runResearch } from "../src/research/registry.js";
+import { ossAngle } from "../src/research/oss.js";
+import { stackoverflow } from "../src/research/stackoverflow.js";
+import { providerFor } from "../src/providers/registry.js";
+import { resolveRepo } from "../src/clone.js";
+import { configureCache } from "../src/research/cache.js";
 import { WEB_ENGINE_INPUTS, normalizeWebEngine } from "../src/types.js";
 
 // Build a minimal Response-like object for the global fetch mock.
@@ -341,5 +346,114 @@ describe("SearXNG throttling", () => {
     const r = await discover("anything", "searxng", 5);
     expect(r.notes.join(" ")).toContain("SearXNG returned no results.");
     expect(r.notes.join(" ")).not.toMatch(/throttling/i);
+  });
+});
+
+// DuckDuckGo serves its anti-bot page with HTTP 202: `ok`, no result anchors.
+const CHALLENGE = `<html><body><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></body></html>`;
+
+describe("an outage is not an empty web", () => {
+  beforeEach(() => resetDiscoveryProbes());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetDiscoveryProbes();
+    configureCache({ refresh: false, offline: false });
+  });
+  const ctx = () =>
+    ({
+      brief: { idea: "uptime monitor", ossSeeds: [], competitors: [], candidateTech: [], featureWishlist: [] },
+      query: "",
+      webEngine: "auto",
+      perSource: 6,
+      concurrency: 1,
+    }) as any;
+
+  it("says every engine refused, names them, and asks each only once per run", async () => {
+    const fetchMock = vi.fn(async (url: string) => (String(url).includes("8888") ? res("", { ok: false, status: 0 }) : res(CHALLENGE, { status: 202 })));
+    vi.stubGlobal("fetch", fetchMock);
+    const d = await discover("uptime monitor", "auto", 5);
+    expect(d.urls).toEqual([]);
+    expect(d.unavailable.join(" ")).toMatch(/DuckDuckGo .*blocked, not empty/);
+    expect(d.unavailable).toHaveLength(3);
+    expect(d.notes.join(" ")).toMatch(/NOT searched/);
+    const calls = fetchMock.mock.calls.length;
+    expect((await discover("another question", "auto", 5)).unavailable).toHaveLength(3);
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+
+  it("falls through a blocked DuckDuckGo to an engine that answers", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes("mojeek")) return res(`<a class="title" href="https://found.example/x">Found</a>`);
+        return u.includes("duckduckgo") ? res(CHALLENGE, { status: 202 }) : res("", { ok: false, status: 0 });
+      }),
+    );
+    expect(await discover("uptime monitor", "auto", 5)).toMatchObject({ via: "mojeek", urls: ["https://found.example/x"], unavailable: [] });
+  });
+
+  it("still reports a genuinely empty result page as empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (String(url).includes("duckduckgo") ? res("<html>No results.</html>") : res("", { ok: false, status: 0 }))),
+    );
+    const d = await discover("zxqv", "auto", 5);
+    expect(d.unavailable).toEqual([]);
+    expect(d.notes.join(" ")).toMatch(/returned no results/);
+  });
+
+  it("the oss angle does not claim there is no prior art when nobody was asked", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => res(CHALLENGE, { status: 202 })),
+    );
+    const [oss] = await ossAngle(ctx());
+    expect(oss!.notes.join(" ")).not.toMatch(/No comparable OSS projects found/);
+    expect(oss!.unavailable!.length).toBeGreaterThan(0);
+  });
+
+  it("StackOverflow: a failed untagged retry is not `no questions matched`", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).includes("tagged=") ? res(JSON.stringify({ items: [] }), { contentType: "application/json" }) : res("", { ok: false, status: 400 }),
+      ),
+    );
+    const r = await stackoverflow("fastify webhook", 3, { tag: "fastify" });
+    expect(r.notes.join(" ")).not.toMatch(/No StackOverflow questions matched/);
+    expect(r.unavailable!.join(" ")).toMatch(/status 400/);
+  });
+
+  it("--offline asks nobody: no search engine, no StackOverflow, no issue API", async () => {
+    const fetchMock = vi.fn(async () => res("{}", { contentType: "application/json" }));
+    vi.stubGlobal("fetch", fetchMock);
+    configureCache({ refresh: false, offline: true });
+    const [oss] = await ossAngle(ctx());
+    const so = await stackoverflow("fastify webhook", 3);
+    for (const r of ["https://github.com/a/b", "https://gitlab.com/a/b"]) {
+      const ref = resolveRepo(r);
+      expect((await providerFor(ref.host).search(ref, "webhook retries", "issue", 3)).unavailable!.join(" ")).toMatch(/--offline/);
+    }
+    expect([...oss!.unavailable!, ...so.unavailable!].every((u) => u.includes("--offline"))).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("records the outage in the dossier and names the citations it cost", async () => {
+    const runDir = mkdtempSync(join(tmpdir(), "construct-outage-"));
+    try {
+      const up = vi.fn(async (url: string) =>
+        String(url).includes("pinned.example") ? res("<p>uptime monitor for small teams, webhook alerts</p>") : res(CHALLENGE, { status: 202 }),
+      );
+      vi.stubGlobal("fetch", up);
+      const base = { ...ctx(), runDir, angles: ["market"] };
+      const first = await runResearch({ ...base, marketUrls: ["https://pinned.example/a"] }, "T");
+      expect(first.lost).toEqual([]);
+      const second = await runResearch(base, "T");
+      expect(second.lost).toEqual(first.evidence.map((e) => e.id));
+      expect(readFileSync(second.paths.evidenceMd, "utf8")).toMatch(/Incomplete: 3 source\(s\) could not be asked/);
+    } finally {
+      rmSync(runDir, { recursive: true, force: true });
+    }
   });
 });

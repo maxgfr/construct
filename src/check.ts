@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { reduceVerdicts, readSrdGeneratedAt, currentPairFingerprints, pairKey, reviewedScope } from "./review.js";
+import { inlineCitations, reduceVerdicts, readSrdGeneratedAt, currentPairFingerprints, pairKey, reviewedScope } from "./review.js";
 import { lintRequirements, formatFinding } from "./requirements-lint.js";
-import { srdManifestPath } from "./srd.js";
+import { isDefaultNfrMetric, srdManifestPath } from "./srd.js";
+import { shellArg } from "./util.js";
 import { REQUIRED_NFR, DESIGN_TOKEN_CATEGORIES, DESIGN_TOKENS_SEEDED_BANNER } from "./types.js";
 import type { CheckResult, SRD, EvidenceItem, CoverageReport, ClaimVerifyResult, ClaimVerdict, ClaimEvidencePair } from "./types.js";
 
@@ -92,7 +93,7 @@ function countProposedIdeas(runDir: string): number {
   }
 }
 
-function loadEvidence(runDir: string): { evidence: EvidenceItem[]; note?: string } {
+export function loadEvidence(runDir: string): { evidence: EvidenceItem[]; note?: string } {
   const path = join(runDir, "evidence", "evidence.json");
   if (!existsSync(path)) {
     return { evidence: [], note: `No evidence/evidence.json — grounding coverage is 0 (run \`construct research\` to ground the SRD).` };
@@ -124,13 +125,10 @@ function computeCoverage(srd: SRD, evidence: EvidenceItem[]): CoverageReport & {
   srd.competitive.oss.forEach((o) => note(o.evidence));
   // Build-plan risks carry inline [E#] citations too — count them so coverage,
   // dangling and uncited stay accurate.
-  srd.buildPlan.forEach((m) =>
-    (m.risks ?? []).forEach((r) => {
-      const re = /\[(E\d+)\]/g;
-      let mm: RegExpExecArray | null;
-      while ((mm = re.exec(r))) referenced.add(mm[1]!);
-    }),
-  );
+  // So does every other prose field: an id written into a description, a metric
+  // or an ADR's consequences is as much a citation as one in the structured array,
+  // and a made-up one there used to be invisible to every gate.
+  note(inlineCitations(JSON.stringify(srd)));
 
   const grounded = (arr: string[]) => arr.some((id) => ids.has(id));
   const frGrounded = srd.functional.filter((f) => grounded(f.rationaleEvidence)).length;
@@ -155,11 +153,6 @@ function computeCoverage(srd: SRD, evidence: EvidenceItem[]): CoverageReport & {
     resolved,
   };
 }
-
-// The generic NFR metric the renderer falls back to. Acceptance-criterion
-// scaffold now lives in requirements-lint.ts, which covers every branch the
-// renderer can emit rather than only this one string.
-const TEMPLATED_METRIC_RE = /^A measurable target for "/;
 
 // Every claim↔evidence pair that OUGHT to carry an adjudicated verdict but does
 // NOT — the UNION of the persisted worklist (VERIFY.todo.json) and the ledger's
@@ -261,6 +254,24 @@ function applySemantic(runDir: string, result: CheckResult, allowUnverified: boo
     result.structural.warnings.push(
       "--semantic: VERIFY.json carries no SRD stamp (written before 3.0) — re-run `review --apply` to make staleness detectable.",
     );
+  }
+
+  // A citation that resolves to nothing never becomes a review pair, so no
+  // verdict can cover it: an SRD citing only invented ids used to PASS as "every
+  // cited claim is supported". Same for an SRD citing nothing at all — the gate
+  // has not engaged, which is not a pass.
+  const { dangling, citations } = result.coverage;
+  if (dangling.length || !citations.length) {
+    const reason = dangling.length
+      ? `${dangling.length} citation(s) resolve to no evidence, so nothing supports them: ${dangling.slice(0, 8).join(", ")}${dangling.length > 8 ? ` (+${dangling.length - 8} more)` : ""}`
+      : "the SRD cites no evidence, so there is no claim support to verify";
+    skip(
+      reason,
+      dangling.length
+        ? "fix or remove them (or re-run `construct research` to restore the dossier)"
+        : "cite the evidence its claims rest on, then `construct review`",
+    );
+    if (!allowUnverified) return;
   }
 
   // Coverage gate, evaluated BEFORE trusting the reduction: a truncated/unjudged
@@ -467,7 +478,7 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
 
   // Required files.
   for (const f of REQUIRED_FILES) {
-    if (!existsSync(join(runDir, f))) errors.push(`Missing required file: ${f} (run \`construct render --out ${runDir}\`).`);
+    if (!existsSync(join(runDir, f))) errors.push(`Missing required file: ${f} (run \`construct render --out ${shellArg(runDir)}\`).`);
   }
 
   const manifest = srdManifestPath(runDir);
@@ -592,9 +603,15 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
     if (vague.length > 10) lines.push(`    … and ${vague.length - 10} more.`);
     warnings.push(lines.join("\n"));
   }
-  const templatedMetrics = srd.nonFunctional.filter((n) => n.metric && TEMPLATED_METRIC_RE.test(n.metric)).length;
-  if (templatedMetrics) {
-    warnings.push(`${templatedMetrics} NFR metric(s) are still generic placeholders — set measurable targets (see references/acceptance-criteria.md).`);
+  // Advisory, not hard: a default CAN be the right target. But "99.9%" or
+  // "p95 < 300 ms" came from the renderer, not from the brief or the dossier, and
+  // unmarked it reads as a requirement somebody chose.
+  const templated = srd.nonFunctional.filter((n) => isDefaultNfrMetric(n)).map((n) => n.id);
+  if (templated.length) {
+    warnings.push(
+      `${templated.length} NFR metric(s) are still generic placeholders or the renderer's default figures, which nobody asked for (${templated.join(", ")}) — ` +
+        `set targets that come from the brief or the evidence (see references/acceptance-criteria.md).`,
+    );
   }
 
   // Advisory: an unmerged brainstorm still has undecided ideas. Never gates —

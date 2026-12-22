@@ -19,6 +19,7 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   // --- docs: official documentation of each candidate technology. ----------
   const docItems: RawItem[] = [];
   const docNotes: string[] = [];
+  const docDown: string[] = [];
   if (allTechs.length > techs.length) {
     docNotes.push(
       `Only the first ${techs.length} of ${allTechs.length} candidate technologies were grounded (--max-tech ${ctx.maxTech}); skipped: ${allTechs.slice(techs.length).join(", ")}. Raise --max-tech, or drill them with \`construct tech --out <run> --q "<tech>"\`.`,
@@ -38,8 +39,8 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   // and fold in declaration order so the dossier stays deterministic.
   const perTech = await pool(techs, ctx.concurrency, async (tech) => {
     const q = `${tech} official documentation`;
-    const { urls, via, notes } = await discover(q, ctx.webEngine, ctx.perSource);
-    const out = { items: [] as RawItem[], notes: [`Docs discovery for "${tech}" via ${via}.`, ...notes] };
+    const { urls, via, notes, unavailable } = await discover(q, ctx.webEngine, ctx.perSource);
+    const out = { items: [] as RawItem[], notes: [`Docs discovery for "${tech}" via ${via}.`, ...notes], unavailable };
     if (!urls.length) return out;
     const fetched = await webFetchUrls(urls.slice(0, 1), `${tech} ${ideaKw}`, ctx.perSource, "docs", false, ctx.concurrency);
     out.items = fetched.items;
@@ -49,6 +50,7 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   for (const r of perTech) {
     docItems.push(...r.items);
     docNotes.push(...r.notes);
+    docDown.push(...r.unavailable);
   }
   if (techs.length === 0 && !ctx.docsUrls?.length) docNotes.push("No candidate technologies in the brief — nothing to ground feasibility against.");
 
@@ -57,6 +59,7 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   const topKw = rankedKeywords(ideaKw)[0] ?? "";
   const soItems: RawItem[] = [];
   const soNotes: string[] = [];
+  const soDown: string[] = [];
   const seen = new Set<string>();
   const per = Math.max(2, Math.ceil(ctx.perSource / Math.max(1, techs.length)));
   // Deliberately serial (SO_CONCURRENCY = 1): the anonymous StackExchange API is
@@ -76,11 +79,12 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
       }
     }
     soNotes.push(...r.notes);
+    soDown.push(...(r.unavailable ?? []));
   }
   if (techs.length === 0) soNotes.push("No candidate technologies to search StackOverflow for.");
 
   return [
-    { source: "docs", items: docItems, notes: docNotes },
-    { source: "so", items: soItems, notes: soNotes },
+    { source: "docs", items: docItems, notes: docNotes, unavailable: docDown },
+    { source: "so", items: soItems, notes: soNotes, unavailable: soDown },
   ];
 }

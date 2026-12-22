@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { analyzeRun } from "../analyze.js";
-import { initBrief, loadBrief, saveBrief } from "../brief.js";
-import { checkRun } from "../check.js";
+import { initBrief, loadBrief, saveBrief, validateBrief } from "../brief.js";
+import { checkRun, loadEvidence } from "../check.js";
 import { stats as cacheStats } from "../research/cache.js";
 import { assignIds } from "../research/dossier.js";
 import { runAngles, runResearch } from "../research/registry.js";
-import { renderFromSRD } from "../render.js";
+import { stackoverflow } from "../research/stackoverflow.js";
+import { renderFromSRD, renderSRD } from "../render.js";
 import { runReview } from "../review.js";
 import { verifyRun } from "../verify.js";
 import { withRunLock } from "../run-lock.js";
@@ -219,6 +220,8 @@ async function handleResearch(args: Record<string, unknown>, run: string): Promi
     // A degraded source is information, not a failure: it bounds what the SRD
     // may claim.
     ...(r.meta.notes.length ? { notes: r.meta.notes } : {}),
+    ...(r.meta.unavailable ? { unavailable: r.meta.unavailable } : {}),
+    ...(r.lost.length ? { lost: r.lost } : {}),
     next: "construct_analyze to see what is still thin, then construct_render.",
   };
 }
@@ -233,7 +236,9 @@ async function handleResearchAngle(args: Record<string, unknown>): Promise<unkno
   // No run folder: this probe persists nothing, so it builds a throwaway brief
   // from the query alone.
   const ctx: ResearchContext = {
-    brief: initBrief(query, new Date().toISOString()),
+    // `tech` looks its candidates up from the brief, which a probe does not have:
+    // without this the angle answered "nothing" to every question.
+    brief: { ...initBrief(query, new Date().toISOString()), ...(angle === "tech" ? { candidateTech: [query] } : {}) },
     runDir: "",
     angles: [resolved],
     query,
@@ -246,11 +251,16 @@ async function handleResearchAngle(args: Record<string, unknown>): Promise<unkno
     docsUrls: strArray(args.urls),
     marketUrls: strArray(args.urls),
   };
-  const { results, notes } = await runAngles(ctx);
+  const { results, notes: runNotes } = angle === "so" ? { results: [await stackoverflow(query, ctx.perSource)], notes: [] as string[] } : await runAngles(ctx);
+  // Each source's own notes say why it came back empty; dropping them made an
+  // outage indistinguishable from a question nobody ever asked.
+  const notes = [...runNotes, ...results.flatMap((r) => r.notes)];
+  const unavailable = [...new Set(results.flatMap((r) => r.unavailable ?? []))];
   return {
     angle,
     query,
     ...(notes.length ? { notes } : {}),
+    ...(unavailable.length ? { unavailable } : {}),
     items: assignIds(results),
     next: "Nothing was written. Run construct_research to fold sources into a run's dossier as citable evidence.",
   };
@@ -265,8 +275,28 @@ function handleRender(args: Record<string, unknown>, run: string): unknown {
   if (level !== undefined && level !== "light" && level !== "complex") {
     throw new ToolError(`\`level\` must be one of: light, complex (got "${level}")`);
   }
-  const res = renderFromSRD(run, { merge: bool(args.merge), prd: bool(args.prd) });
-  return { run, srd_md: join(run, "SRD.md"), ...res, next: "construct_check to gate it, then construct_review to adjudicate the claims." };
+  const merge = bool(args.merge);
+  const prd = bool(args.prd);
+  const first = !existsSync(join(run, "SRD.json"));
+  let res: ReturnType<typeof renderFromSRD>;
+  if (first) {
+    // Nothing to re-emit yet: build the SRD from the brief and the dossier. This
+    // tool used to call renderFromSRD unconditionally, so a client could never
+    // get past the step construct_status sent it to.
+    const brief = loadBrief(run);
+    const v = validateBrief(brief);
+    if (!v.ok) throw new ToolError(`the brief is incomplete — ${v.errors.join("; ")}`);
+    res = renderSRD(brief, loadEvidence(run).evidence, { level: level ?? "complex", out: run, merge, prd, generatedAt: new Date().toISOString() });
+  } else {
+    res = renderFromSRD(run, { merge, prd });
+  }
+  return {
+    run,
+    ...(merge ? { srd_md: join(run, "SRD.md") } : {}),
+    ...res,
+    ...(!first && level && level !== res.srd.level ? { note: `\`level\` is ignored on a re-render: SRD.json already fixes it (${res.srd.level}).` } : {}),
+    next: "construct_check to gate it, then construct_review to adjudicate the claims.",
+  };
 }
 
 function handleCheck(args: Record<string, unknown>, run: string): unknown {
@@ -274,13 +304,19 @@ function handleCheck(args: Record<string, unknown>, run: string): unknown {
   if (minGrounding !== undefined && (minGrounding < 0 || minGrounding > 1)) {
     throw new ToolError("`min_grounding` must be between 0 and 1.");
   }
-  const res = checkRun(run, { minGrounding, semantic: bool(args.semantic), allowUnverified: bool(args.allow_unverified) });
+  // The tool takes a share (0..1), the gate compares percentages: passed through
+  // as is, `0.7` meant 0.7 % and one cited claim in a hundred cleared the bar.
+  const res = checkRun(run, {
+    minGrounding: minGrounding === undefined ? undefined : minGrounding * 100,
+    semantic: bool(args.semantic),
+    allowUnverified: bool(args.allow_unverified),
+  });
   // ok:false is a verdict, not a failure: the tool did its job and the SRD did
   // not pass.
   return {
     run,
     ...res,
-    note: "Grounding coverage is ADVISORY — this gate never fails on it. A green check means the SRD is well-FORMED, not that it is well-researched.",
+    note: "Grounding coverage is ADVISORY unless you pass min_grounding. A green check means the SRD is well-FORMED, not that it is well-researched.",
   };
 }
 

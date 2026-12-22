@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { constructAdapter } from "../src/mcp/adapter.js";
 import { createServer, type JsonRpcMessage } from "../src/engine.js";
 import { callTool, ToolError } from "../src/mcp/handlers.js";
@@ -97,6 +97,55 @@ describe("the structural gate", () => {
 
   it("rejects a grounding threshold outside 0..1", async () => {
     expect(await errorText("construct_check", { run: RUN, min_grounding: 60 })).toMatch(/between 0 and 1/);
+  });
+});
+
+describe("render and gate from a brief", () => {
+  let run: string;
+  beforeAll(() => {
+    const base = mkdtempSync(join(tmpdir(), "con-mcp-render-"));
+    temps.push(base);
+    run = join(base, "run");
+    mkdirSync(join(run, "evidence"), { recursive: true });
+    const fix = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+    writeFileSync(join(run, "brief.json"), fix("sample-brief.json"));
+    writeFileSync(join(run, "evidence", "evidence.json"), fix("sample-evidence.json"));
+  });
+
+  it("renders the first SRD, then re-emits it from SRD.json", async () => {
+    expect(String((await ok("construct_status", { run })).next)).toContain("construct_render");
+    const first = (await ok("construct_render", { run, level: "light" })) as { srd: { level: string } };
+    expect(first.srd.level).toBe("light");
+    const again = await ok("construct_render", { run, level: "complex" });
+    expect(String(again.note)).toMatch(/ignored on a re-render/);
+  });
+
+  it("holds min_grounding to the share it was given", async () => {
+    const r = (await ok("construct_check", { run, min_grounding: 1 })) as { ok: boolean; grounding: { threshold: number; actualPct: number } };
+    expect(r.grounding.threshold).toBe(100);
+    expect(r.grounding.actualPct).toBeLessThan(100);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("a single-angle probe", () => {
+  it("asks StackOverflow the question it was given, and reports an outage as one", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        return new Response("{}", { status: 400 });
+      }),
+    );
+    try {
+      const r = await ok("construct_research_angle", { angle: "so", query: "sqlite write lock contention" });
+      expect(urls.some((u) => u.includes("stackexchange") && u.includes("sqlite"))).toBe(true);
+      expect(r.items).toEqual([]);
+      expect(String(r.unavailable)).toMatch(/StackOverflow search unavailable \(status 400\)/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

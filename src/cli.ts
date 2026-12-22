@@ -4,7 +4,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import { VERSION, ALL_SOURCE_KINDS, WEB_ENGINE_INPUTS, normalizeWebEngine } from "./types.js";
 import type { Angle, ResearchContext, WebEngine, EvidenceItem, DossierMeta, Level, SourceResult, SourceKind, BuildPlanDoc } from "./types.js";
-import { slugify } from "./util.js";
+import { shellArg, slugify } from "./util.js";
 import { initBrief, saveBrief, loadBrief, validateBrief } from "./brief.js";
 import { initBrainstorm, loadBrainstorm, saveBrainstorm, mergeBrainstorm, brainstormCounts, writeBrainstormMd } from "./brainstorm.js";
 import { runResearch } from "./research/registry.js";
@@ -49,6 +49,7 @@ Usage:
   construct semantic up|down|status
   construct firecrawl up|down|status
   construct cache    status|clean [--all] [--json]
+  construct mcp      [--transport stdio|http] [--port <n>] [--out <run>] [--allow-write]
 
 Commands:
   init       Scaffold a run folder + brief.json (fill it via the interview).
@@ -95,6 +96,8 @@ Commands:
   cache      Inspect or prune the on-disk page cache that makes a 'research'
              re-run (the dig-deeper fold-in) nearly free. 'clean' drops stale
              entries; --all drops everything.
+  mcp        Serve the same engine as MCP tools, prompts and resources (stdio by
+             default; http binds loopback only unless --allow-remote).
 
 Options:
   --idea <s>           One-line product idea                     (required for init)
@@ -128,6 +131,8 @@ Options:
   --eco                For 'orchestrate': emit only RUNBOOK.md + agents/*.md —
                        the explicit low-token sequential path
   --list               For 'orchestrate': print the phases + readiness as JSON
+  --acceptance         For 'verify': every criterion needs a bound command that ran
+                       and passed (with --run-tests; references/verify.md)
   --run-tests          For 'verify': also execute testCommand + per-task verify commands
   --strict             For 'verify': a built must-have FR with no referencing test FAILS
   --web-engine <e>     auto | searxng | ddg | host | firecrawl (default: auto;
@@ -138,6 +143,8 @@ Options:
                        extractor        (default: $CONSTRUCT_FIRECRAWL or
                        http://localhost:3002)
   --per-source <n>     Max evidence items kept per source        (default: 6)
+  --source <kind>      For 'web --url': file the printed excerpts as market | docs |
+                       oss | so | issue | pr                    (default: market)
   --concurrency <n>    Max retrievals in flight inside one angle  (default: 4)
   --max-tech <n>       Candidate technologies the tech angle grounds (default: 3)
   --merge              Also emit a single-file SRD.md bundle
@@ -344,7 +351,10 @@ function buildResearchContext(p: Parsed, runDir: string, angles: Angle[]): Resea
 
 function printDrill(p: Parsed, results: SourceResult[], idea: string, angles: Angle[]): void {
   const evidence = assignIds(results);
+  const unavailable = [...new Set(results.flatMap((r) => r.unavailable ?? []))];
   if (p.bools.has("json")) {
+    // stdout stays the bare array callers parse; an outage must still be heard.
+    for (const u of unavailable) process.stderr.write(`construct: not searched: ${u}\n`);
     process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
     return;
   }
@@ -357,6 +367,7 @@ function printDrill(p: Parsed, results: SourceResult[], idea: string, angles: An
     evidenceCount: evidence.length,
     builtAt: new Date().toISOString(),
     notes: results.flatMap((r) => r.notes),
+    ...(unavailable.length ? { unavailable } : {}),
   };
   process.stdout.write(renderEvidenceMarkdown(evidence, meta) + "\n");
 }
@@ -377,7 +388,7 @@ async function main(): Promise<void> {
           `  brief:  ${path}`,
           `  next:   fill brief.json via the interview (product, users, goals, features,`,
           `          constraints, candidateTech, competitors, ossSeeds), then:`,
-          `          construct research --out ${out}`,
+          `          construct research --out ${shellArg(out)}`,
         ].join("\n") + "\n",
       );
       return;
@@ -390,7 +401,7 @@ async function main(): Promise<void> {
       const brief = loadBrief(out, warnBrief);
       if (p.bools.has("merge")) {
         const b = loadBrainstorm(out, warnBrief);
-        if (!b) fail(`no brainstorm.json in ${out} — run \`construct brainstorm --out ${out}\` first to scaffold one.`);
+        if (!b) fail(`no brainstorm.json in ${out} — run \`construct brainstorm --out ${shellArg(out)}\` first to scaffold one.`);
         const r = mergeBrainstorm(brief, b!, new Date().toISOString(), warnBrief);
         saveBrief(out, r.brief);
         saveBrainstorm(out, r.brainstorm);
@@ -406,7 +417,7 @@ async function main(): Promise<void> {
             `  parked:   ${r.parkedFolded} parked idea(s) → openQuestions (🧠 — resolve before check passes)`,
             `  skipped:  ${r.skipped} kept idea(s) not merged (no target / conflict — see warnings)`,
             `  proposed: ${r.proposed} idea(s) still awaiting a decision`,
-            `  next:     construct research --out ${out}`,
+            `  next:     construct research --out ${shellArg(out)}`,
           ].join("\n") + "\n",
         );
         return;
@@ -428,7 +439,7 @@ async function main(): Promise<void> {
           `construct: brainstorm board at ${join(out, "BRAINSTORM.md")}`,
           `  ideas:  ${b.ideas.length} (${c.kept} kept · ${c.parked} parked · ${c.proposed} proposed · ${c.rejected} rejected)`,
           `  next:   generate ideas WITH the user (references/brainstorm-playbook.md), mark statuses in`,
-          `          brainstorm.json, then: construct brainstorm --out ${out} --merge`,
+          `          brainstorm.json, then: construct brainstorm --out ${shellArg(out)} --merge`,
         ].join("\n") + "\n",
       );
       return;
@@ -452,8 +463,14 @@ async function main(): Promise<void> {
           `  angles:   ${angles.join(", ")}`,
           `  sources:  ${bySource.join(" · ") || "(none)"}`,
           ...(r.meta.notes.length ? [`  notes:    ${r.meta.notes.length} (see EVIDENCE.md)`] : []),
+          ...(r.meta.unavailable ?? []).map((u) => `  ⚠ not searched: ${u}`),
+          ...(r.lost.length
+            ? [
+                `  ⚠ ${r.lost.length} item(s) of the previous dossier are gone (${r.lost.slice(0, 8).join(", ")}${r.lost.length > 8 ? ", …" : ""}); citations to them now dangle.`,
+              ]
+            : []),
           `  dossier:  ${r.paths.evidenceMd}`,
-          `  next:     construct render --out ${out} [--level complex]`,
+          `  next:     construct render --out ${shellArg(out)} [--level complex]`,
         ].join("\n") + "\n",
       );
       return;
@@ -502,7 +519,7 @@ async function main(): Promise<void> {
           [
             `construct: re-emitted the SRD tree from ${join(out, "SRD.json")}`,
             `  files:    ${r.files.length} (${r.srd.functional.length} FR · ${r.srd.nonFunctional.length} NFR · ${r.srd.architecture.adrs.length} ADR)`,
-            `  next:     construct check --out ${out}`,
+            `  next:     construct check --out ${shellArg(out)}`,
           ].join("\n") + "\n",
         );
         return;
@@ -528,7 +545,7 @@ async function main(): Promise<void> {
           `  files:    ${r.files.length} (${r.srd.functional.length} FR · ${r.srd.nonFunctional.length} NFR · ${r.srd.architecture.adrs.length} ADR)`,
           ...(design ? [`  design:   ${design.components.length} components · ${design.tokens.length} tokens · a11y ${design.accessibility.standard}`] : []),
           `  manifest: ${join(out, "SRD.json")}`,
-          `  next:     construct check --out ${out}`,
+          `  next:     construct check --out ${shellArg(out)}`,
         ].join("\n") + "\n",
       );
       return;
@@ -588,7 +605,7 @@ async function main(): Promise<void> {
       }
       process.stderr.write(
         `construct: ${wl.pairs.length} claim↔evidence pair(s) → ${out}/VERIFY.md & VERIFY.todo.json\n` +
-          `  adjudicate each verdict, save as verdicts.json, then: construct review --apply verdicts.json --out ${out}\n`,
+          `  adjudicate each verdict, save as verdicts.json, then: construct review --apply verdicts.json --out ${shellArg(out)}\n`,
       );
       return;
     }
@@ -665,7 +682,10 @@ async function main(): Promise<void> {
           process.stderr.write(`construct orchestrate: run dir not found: ${runDir}.\n`);
           process.exit(2);
         }
-        process.stdout.write(JSON.stringify({ phases: listPhasesFor(runDir, engineAbs) }, null, 2) + "\n");
+        // `parsed` is the engine's in-memory worklist: printing it dumped the whole
+        // dossier (retrieved text included) into what is meant to be a readiness table.
+        const phases = listPhasesFor(runDir, engineAbs).map(({ parsed: _parsed, ...ph }) => ph);
+        process.stdout.write(JSON.stringify({ phases }, null, 2) + "\n");
         return;
       }
       const res = emitOrchestration(runDir, engineAbs, {
@@ -811,16 +831,16 @@ async function main(): Promise<void> {
  */
 function nextCommand(out: string, plan: BuildPlanDoc | null): string {
   const has = (rel: string) => existsSync(join(out, rel));
-  if (!has("brief.json")) return `construct init --idea "<one-liner>" --out ${out}   (then fill brief.json via the interview)`;
-  if (!has("evidence/evidence.json")) return `construct research --out ${out} --angles market,oss,tech`;
-  if (!has("SRD.json")) return `construct render --out ${out} --level complex`;
+  if (!has("brief.json")) return `construct init --idea "<one-liner>" --out ${shellArg(out)}   (then fill brief.json via the interview)`;
+  if (!has("evidence/evidence.json")) return `construct research --out ${shellArg(out)} --angles market,oss,tech`;
+  if (!has("SRD.json")) return `construct render --out ${shellArg(out)} --level complex`;
   if (plan?.tasks.length) {
     const done = plan.tasks.filter((t) => t.status === "done").length;
-    if (done === plan.tasks.length) return `construct verify --out ${out} --run-tests --strict   (the build is complete — gate it)`;
-    if (done > 0) return `construct status --out ${out} --json   (read the build frontier, then build the next ready task)`;
+    if (done === plan.tasks.length) return `construct verify --out ${shellArg(out)} --run-tests --strict   (the build is complete — gate it)`;
+    if (done > 0) return `construct status --out ${shellArg(out)} --json   (read the build frontier, then build the next ready task)`;
   }
-  if (!has("VERIFY.json")) return `construct check --out ${out}   (then \`construct review\` to adjudicate the citations)`;
-  return `construct check --out ${out} --semantic`;
+  if (!has("VERIFY.json")) return `construct check --out ${shellArg(out)}   (then \`construct review\` to adjudicate the citations)`;
+  return `construct check --out ${shellArg(out)} --semantic`;
 }
 
 function loadEvidence(runDir: string): EvidenceItem[] {
