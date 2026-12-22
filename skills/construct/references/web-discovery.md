@@ -46,9 +46,11 @@ page), **extraction** turns a page into text (the last section).
 ## An outage is not an empty web
 
 Whatever could not be asked (an engine that refused, a rate-limited API, a clone
-that failed, everything under `--offline`) is listed on stderr as `not searched:`,
-at the top of `EVIDENCE.md` as **Incomplete**, and in `meta.json` as
-`unavailable`. Then write "not searched", never "no competitor" or "no prior
+that failed, a page you named that could not be read, everything under
+`--offline`) is listed on stderr as `not searched:`, at the top of `EVIDENCE.md`
+as **Incomplete**, in `meta.json` as `unavailable`, and the command exits 3. When
+nothing answered at all, `research` leaves the previous dossier untouched. Then
+write "not searched", never "no competitor" or "no prior
 art", and retry or pin pages found with your own web search.
 
 ## Grounding specific pages

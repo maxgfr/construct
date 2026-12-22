@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EvidenceItem, RawItem, SourceResult, DossierMeta, SourceKind, IdLedger } from "../types.js";
 import { ID_LEDGER_SCHEMA_VERSION } from "../types.js";
+import { writeFileAtomic } from "../engine.js";
 
 // Canonical ordering so evidence ids are stable and grouped predictably,
 // regardless of which order the angles finished in.
@@ -176,19 +177,28 @@ export interface DossierPaths {
   idsJson: string;
 }
 
+export function dossierPaths(dir: string): DossierPaths {
+  return {
+    dir,
+    evidenceJson: join(dir, "evidence.json"),
+    evidenceMd: join(dir, "EVIDENCE.md"),
+    metaJson: join(dir, "meta.json"),
+    idsJson: join(dir, "ids.json"),
+  };
+}
+
 // Persist a run's evidence: evidence.json (machine-readable, what `check`
 // reads), EVIDENCE.md (model-readable), meta.json, and ids.json (the id ledger
 // that keeps `[E#]` meaning the same thing across re-runs). `dir` is the run's
 // `evidence/` folder.
 export function writeDossier(dir: string, evidence: EvidenceItem[], meta: DossierMeta, ledger: IdLedger = emptyLedger()): DossierPaths {
   mkdirSync(dir, { recursive: true });
-  const evidenceJson = join(dir, "evidence.json");
-  const evidenceMd = join(dir, "EVIDENCE.md");
-  const metaJson = join(dir, "meta.json");
-  const idsJson = join(dir, "ids.json");
-  writeFileSync(evidenceJson, JSON.stringify(evidence, null, 2));
-  writeFileSync(evidenceMd, renderEvidenceMarkdown(evidence, meta));
-  writeFileSync(metaJson, JSON.stringify(meta, null, 2));
-  writeFileSync(idsJson, JSON.stringify(ledger, null, 2));
-  return { dir, evidenceJson, evidenceMd, metaJson, idsJson };
+  const paths = dossierPaths(dir);
+  // The ledger goes first and every file is replaced whole: a run cut short must
+  // not leave evidence whose ids the next run hands to something else.
+  writeFileAtomic(paths.idsJson, JSON.stringify(ledger, null, 2));
+  writeFileAtomic(paths.evidenceJson, JSON.stringify(evidence, null, 2));
+  writeFileAtomic(paths.evidenceMd, renderEvidenceMarkdown(evidence, meta));
+  writeFileAtomic(paths.metaJson, JSON.stringify(meta, null, 2));
+  return paths;
 }

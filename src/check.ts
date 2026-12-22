@@ -4,9 +4,9 @@ import { join, relative, sep } from "node:path";
 import { inlineCitations, reduceVerdicts, readSrdGeneratedAt, currentPairFingerprints, pairKey, reviewedScope } from "./review.js";
 import { lintRequirements, formatFinding } from "./requirements-lint.js";
 import { isDefaultNfrMetric, srdManifestPath } from "./srd.js";
-import { shellArg } from "./util.js";
+import { hasWords, shellArg } from "./util.js";
 import { REQUIRED_NFR, DESIGN_TOKEN_CATEGORIES, DESIGN_TOKENS_SEEDED_BANNER } from "./types.js";
-import type { CheckResult, SRD, EvidenceItem, CoverageReport, ClaimVerifyResult, ClaimVerdict, ClaimEvidencePair } from "./types.js";
+import type { AcceptanceCriterion, CheckResult, SRD, EvidenceItem, CoverageReport, ClaimVerifyResult, ClaimVerdict, ClaimEvidencePair } from "./types.js";
 
 // The design-system files render.ts writes when a design system is present.
 // `check` requires them only when `srd.design` is set — a light/no-design SRD
@@ -381,6 +381,14 @@ function applySemantic(runDir: string, result: CheckResult, allowUnverified: boo
   }
 }
 
+// One error per criterion with an empty given, when or then.
+function blankCriteria(owner: string, acceptance: AcceptanceCriterion[]): string[] {
+  return acceptance.flatMap((a, i) => {
+    const blank = (["given", "when", "then"] as const).filter((k) => !hasWords(a?.[k]));
+    return blank.length ? [`${owner} acceptance #${i + 1} has no ${blank.join("/")} — write the criterion or remove it.`] : [];
+  });
+}
+
 // Structural validation for the optional design system. Additive: it only runs
 // when `srd.design` is present, so a light/no-design SRD is validated exactly as
 // before. Mirrors the FR/NFR/ADR rules: references must resolve, the required
@@ -414,6 +422,7 @@ function checkDesign(runDir: string, srd: SRD, errors: string[], warnings: strin
   if (ds.accessibility.requirements.length === 0) errors.push("Design system has no accessibility requirements.");
   for (const r of ds.accessibility.requirements) {
     if (!r.acceptance.length) errors.push(`Accessibility requirement ${r.id} has no acceptance criteria.`);
+    errors.push(...blankCriteria(`Accessibility requirement ${r.id}`, r.acceptance));
   }
 
   // Advisory: tokens still carry the renderer's seeded-default banner — complete
@@ -529,6 +538,8 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
   // Functional requirements: acceptance + reference closure.
   for (const fr of srd.functional) {
     if (!fr.acceptance.length) errors.push(`${fr.id} has no acceptance criteria.`);
+    // An empty criterion counts as a row but tells a builder nothing to build or test.
+    errors.push(...blankCriteria(fr.id, fr.acceptance));
     for (const e of fr.entities) if (!entityNames.has(e)) errors.push(`${fr.id} references unknown entity "${e}".`);
     for (const i of fr.interfaces) if (!interfaceNames.has(i)) errors.push(`${fr.id} references unknown interface "${i}".`);
     for (const n of fr.nfrs) if (!nfrIds.has(n)) errors.push(`${fr.id} references unknown NFR "${n}".`);
@@ -637,8 +648,12 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
   if (opts.minGrounding !== undefined) {
     const total = coverage.frTotal + coverage.nfrTotal + coverage.adrTotal;
     const grounded = coverage.frGrounded + coverage.nfrGrounded + coverage.adrGrounded;
-    const actualPct = total === 0 ? 0 : Math.round((grounded / total) * 100);
-    grounding = { threshold: opts.minGrounding, actualPct, ok: actualPct >= opts.minGrounding };
+    // The verdict compares the counts, never a rounded figure: 10 of 15 is 66.67 %,
+    // which is not 67 %. The epsilon only absorbs a threshold like 0.07 * 100. The
+    // percentage shown is cut, not rounded up, so it cannot contradict the verdict.
+    const reached = grounded * 100 >= opts.minGrounding * total - 1e-9;
+    const actualPct = total === 0 ? 0 : Math.floor((grounded * 10000) / total) / 100;
+    grounding = { threshold: opts.minGrounding, actualPct, ok: total === 0 ? opts.minGrounding === 0 : reached };
   }
 
   const ok = structuralOk && (grounding?.ok ?? true);
@@ -656,7 +671,7 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
 
 function pct(part: number, total: number): string {
   if (total === 0) return "n/a";
-  return `${Math.round((part / total) * 100)}%`;
+  return `${Math.floor((part * 100) / total)}%`;
 }
 
 export function formatCheckReport(r: CheckResult, runDir: string): string {

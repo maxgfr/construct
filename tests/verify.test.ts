@@ -193,6 +193,28 @@ describe("verifyRun — opt-in command execution (--run-tests)", () => {
     expect(r.errors.join(" ")).toMatch(/executed no command/);
   });
 
+  it.each(["", "  \t ", "# pnpm test", "\n# later\n"])("refuses %j as a verify command: the shell exits 0 on it", (blank) => {
+    const { run, app, mutate } = setup();
+    writeFileSync(join(app, "app.test.ts"), `it("FR-001 works", () => {});\n`);
+    mutate((p) => {
+      const t = p.tasks.find((x) => x.frIds.includes("FR-001"))!;
+      Object.assign(t, { status: "done", artifacts: ["app.test.ts"], tests: ["app.test.ts"], verify: { commands: [blank] } });
+    });
+    const r = verifyRun(run, { runTests: true, strict: true });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join(" ")).toMatch(/T-001 has a blank verify command/);
+    expect(r.commandResults).toEqual([]); // not recorded as a check that passed
+    expect(verifyRun(run).ok).toBe(false); // visible without running anything
+  });
+
+  it.each(["", "   ", "# pnpm test"])("refuses %j as the test command", (blank) => {
+    const { run, mutate } = setup();
+    mutate((p) => (p.conventions.testCommand = blank));
+    const r = verifyRun(run, { runTests: true });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join(" ")).toMatch(/testCommand is blank/);
+  });
+
   it("never executes anything without the flag", () => {
     const { run, mutate } = setup();
     const canary = join(dirs[dirs.length - 1]!, "canary.txt");

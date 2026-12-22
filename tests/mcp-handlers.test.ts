@@ -88,6 +88,72 @@ describe("init and status", () => {
   });
 });
 
+describe("a run that already holds work", () => {
+  it("construct_init refuses to replace an interview", async () => {
+    const before = readFileSync(join(RUN, "brief.json"), "utf8");
+    await expect(callTool("construct_init", { idea: "something else", out: RUN }, { allowWrite: true })).rejects.toThrow(ToolError);
+    await expect(callTool("construct_init", { idea: "something else", out: RUN }, { allowWrite: true })).rejects.toThrow(/already exists/);
+    expect(readFileSync(join(RUN, "brief.json"), "utf8")).toBe(before);
+  });
+
+  it("construct_research honours `offline`, keeps the dossier, and hands the network back", async () => {
+    const run = join(mkdtempSync(join(tmpdir(), "con-mcp-offline-")), "run");
+    temps.push(join(run, ".."));
+    mkdirSync(join(run, "evidence"), { recursive: true });
+    const fix = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+    writeFileSync(join(run, "brief.json"), fix("sample-brief.json"));
+    writeFileSync(join(run, "evidence", "evidence.json"), fix("sample-evidence.json"));
+    const fetchMock = vi.fn(async () => {
+      throw new Error("network");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const res = await ok("construct_research", { run, offline: true, angles: ["market", "semantic"] });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(res.kept).toBe(JSON.parse(fix("sample-evidence.json")).length);
+      expect((res.unavailable as string[]).join(" ")).toMatch(/--offline/);
+      expect(readFileSync(join(run, "evidence", "evidence.json"), "utf8")).toBe(fix("sample-evidence.json"));
+
+      // The switch is process-wide: it must not outlive the call that asked for it.
+      await ok("construct_research_angle", { angle: "so", query: "fastify webhook" });
+      expect(fetchMock).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("an offline research waits for an online probe instead of sharing its switch", async () => {
+    let answer = () => {};
+    const gate = new Promise<void>((r) => (answer = r));
+    const fetchMock = vi.fn(async () => {
+      await gate;
+      return new Response("", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const run = join(mkdtempSync(join(tmpdir(), "con-mcp-mode-")), "run");
+      temps.push(join(run, ".."));
+      await callTool("construct_init", { idea: "an uptime monitor", out: run }, { allowWrite: true });
+      const online = callTool("construct_research_angle", { angle: "so", query: "fastify webhook" });
+      let done = false;
+      const offline = callTool("construct_research", { run, offline: true, angles: ["market", "tech"] }).then((r) => {
+        done = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(done).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      answer();
+      const probe = fetchMock.mock.calls.length;
+      expect((await online).text).toMatch(/status 404/);
+      expect((await offline).text).toMatch(/--offline/);
+      expect(fetchMock).toHaveBeenCalledTimes(probe);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("the structural gate", () => {
   it("says out loud that a green check is not a quality signal", async () => {
     const res = await ok("construct_check", { run: RUN });

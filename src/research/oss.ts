@@ -130,7 +130,8 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
     try {
       // `--offline` may read a checkout that is already here, never make one.
       if (isOffline() && !ref.isLocal && !existsSync(join(cacheRoot(), ref.slug, ".git"))) throw new Error(OFFLINE_NOTE);
-      dir = await ensureClone(ref, { refresh: ctx.refresh });
+      // A refresh is a `git fetch`, so `--offline` wins over `--refresh`.
+      dir = await ensureClone(ref, { refresh: ctx.refresh && !isOffline() });
     } catch (e) {
       const why = `Could not clone ${ref.raw}: ${(e as Error).message}`;
       local.notes.push(why);

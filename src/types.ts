@@ -523,8 +523,10 @@ export type VerdictKind = "supported" | "partial" | "refuted" | "unsupported";
 // One grounded SRD claim paired with one evidence item it cites + that item's
 // snippet, for an agent to adjudicate.
 export interface ClaimEvidencePair {
-  claimId: string; // FR-001 / NFR-001 / ADR-0001 / COMP-1 / OSS-1
-  kind: "FR" | "NFR" | "ADR" | "competitor" | "oss";
+  // FR-001 / NFR-001 / ADR-0001 / COMP-1 / OSS-1, or the SRD.json field of any
+  // other cited sentence: ADR-0001.consequences, buildPlan[0].risks[1].
+  claimId: string;
+  kind: "FR" | "NFR" | "ADR" | "competitor" | "oss" | "text";
   claim: string; // the claim text (capped)
   evidenceId: string; // the cited [E#]
   source: SourceKind;

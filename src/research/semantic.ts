@@ -1,5 +1,6 @@
 import type { SourceResult } from "../types.js";
 import { httpJson, httpGet } from "./fetch.js";
+import { isOffline } from "./cache.js";
 import { pool } from "./pool.js";
 import { cosine, embedOne, stackControl as engineStackControl, type StackDeps } from "../engine.js";
 import { REACHABLE_TIMEOUT_MS, EMBED_TIMEOUT_MS, EMBED_CONCURRENCY } from "../config.js";
@@ -72,6 +73,9 @@ export async function semanticRescore(results: SourceResult[], query: string): P
     notes: [`Semantic mode unavailable (${why}); kept lexical ranking.`],
   });
 
+  // The model usually runs on this machine, but CONSTRUCT_OLLAMA may point anywhere:
+  // `--offline` promises that the query leaves for nowhere.
+  if (isOffline()) return unchanged("--offline makes no request, not even to the embedding server");
   if (!(await reachable(OLLAMA, "/api/tags"))) {
     return unchanged(`Ollama not reachable at ${OLLAMA} — run \`construct semantic up\``);
   }

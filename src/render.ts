@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { buildSRD, srdManifestPath } from "./srd.js";
-import { derivePlan, mergePlan, loadPlan, writePlan } from "./plan.js";
+import { buildPlanPath, derivePlan, mergePlan, loadPlan } from "./plan.js";
+import { recordedFiles, writeTree, type Tree } from "./rendered.js";
 import {
   renderVision,
   renderScope,
@@ -32,6 +33,9 @@ import type { Brief, EvidenceItem, Level, SRD } from "./types.js";
 export interface RenderResult {
   dir: string;
   files: string[];
+  // Files in the places a render manages that construct did not write, or that
+  // were edited since. They are left alone.
+  kept: string[];
   srd: SRD;
 }
 
@@ -50,14 +54,6 @@ export interface RenderOptions {
   // that doesn't pass --prd. Without it, such a render refuses rather than
   // silently destroying previously emitted per-FR PRDs.
   noPrd?: boolean;
-}
-
-function writeFile(out: string, rel: string, content: string, files: string[]): void {
-  const abs = join(out, rel);
-  mkdirSync(dirname(abs), { recursive: true });
-  // Normalise to a trailing newline so files are diff-clean and golden-stable.
-  writeFileSync(abs, content.endsWith("\n") ? content : content + "\n");
-  files.push(rel);
 }
 
 // Deterministically render the SRD tree from a brief + the evidence dossier.
@@ -124,97 +120,95 @@ function syncTraceability(srd: SRD): void {
   });
 }
 
-// Write the full SRD tree from a built SRD model. Pure apart from the
-// filesystem write — shared by renderSRD (build then emit) and renderFromSRD
-// (load then emit).
-function emitSRD(srd: SRD, opts: { out: string; merge: boolean; prd?: boolean; noPrd?: boolean }): RenderResult {
-  const files: string[] = [];
-  const out = opts.out;
-
-  // Fail-safe BEFORE any deletion below: a render that doesn't re-pass --prd
-  // must not silently destroy previously emitted per-FR PRDs. Guard first so a
-  // refusal leaves the whole tree untouched.
-  if (!opts.prd && !opts.noPrd && existsSync(join(out, "requirements", "prd"))) {
-    throw new Error("requirements/prd exists from a previous --prd render — re-run with --prd to regenerate it, or --no-prd to delete it deliberately.");
-  }
+// Every file a render of this SRD writes, as text. Built whole before anything
+// touches the disk: a manifest a template chokes on must leave the run as it was.
+function buildTree(srd: SRD, out: string, opts: { merge: boolean; prd?: boolean }): Tree {
+  const tree: Tree = new Map();
+  // Normalise to a trailing newline so files are diff-clean and golden-stable.
+  const add = (rel: string, content: string) => tree.set(rel, content.endsWith("\n") ? content : content + "\n");
 
   // Keep the derived matrix consistent with the (possibly hand-edited) FR fields
   // before anything reads it — TRACEABILITY.md and the persisted SRD.json both.
   syncTraceability(srd);
 
-  // ADR filenames are id-derived and can change between renders (e.g. when a
-  // self-host ADR is added, the data ADR shifts 0002→0003). Clear the directory
-  // first so a re-render never leaves a stale, duplicate-numbered orphan behind.
-  rmSync(join(out, "architecture", "decisions"), { recursive: true, force: true });
-  // The design/ subtree can toggle off (light level or --no-design). Clear it
-  // first so a re-render never leaves an orphaned design/ behind — the same
-  // hygiene as the decisions dir and the stale SRD.md below.
-  rmSync(join(out, "design"), { recursive: true, force: true });
-  // Same for the module-PRD tree: module ids can change between renders and the
-  // brief can stop declaring modules altogether.
-  rmSync(join(out, "prd"), { recursive: true, force: true });
-
-  writeFile(out, "00-overview/VISION.md", renderVision(srd), files);
-  writeFile(out, "00-overview/SCOPE.md", renderScope(srd), files);
-  writeFile(out, "requirements/FUNCTIONAL.md", renderFunctional(srd), files);
-  // PRD filenames are id+title-derived and the subtree can toggle off. Clear it
-  // first — same hygiene as the decisions and design dirs — so a re-render never
-  // leaves a stale per-feature PRD behind.
-  rmSync(join(out, "requirements", "prd"), { recursive: true, force: true });
+  add("00-overview/VISION.md", renderVision(srd));
+  add("00-overview/SCOPE.md", renderScope(srd));
+  add("requirements/FUNCTIONAL.md", renderFunctional(srd));
   if (opts.prd) {
-    for (const fr of srd.functional) {
-      writeFile(out, `requirements/prd/PRD-${fr.id}-${slugTitle(fr.title)}.md`, renderFeaturePRD(fr, srd), files);
-    }
-    writeFile(out, "requirements/prd/README.md", renderPRDIndex(srd), files);
+    for (const fr of srd.functional) add(`requirements/prd/PRD-${fr.id}-${slugTitle(fr.title)}.md`, renderFeaturePRD(fr, srd));
+    add("requirements/prd/README.md", renderPRDIndex(srd));
   }
-  writeFile(out, "requirements/NON-FUNCTIONAL.md", renderNonFunctional(srd), files);
-  writeFile(out, "architecture/SYSTEM-CONTEXT.md", renderSystemContext(srd), files);
-  writeFile(out, "architecture/DATA-MODEL.md", renderDataModel(srd), files);
-  writeFile(out, "architecture/INTERFACES.md", renderInterfaces(srd), files);
-  for (const adr of srd.architecture.adrs) {
-    writeFile(out, `architecture/decisions/${adr.id}-${slugTitle(adr.title)}.md`, renderADR(adr), files);
-  }
-  writeFile(out, "competitive/LANDSCAPE.md", renderLandscape(srd), files);
-  writeFile(out, "BUILD-PLAN.md", renderBuildPlan(srd), files);
+  add("requirements/NON-FUNCTIONAL.md", renderNonFunctional(srd));
+  add("architecture/SYSTEM-CONTEXT.md", renderSystemContext(srd));
+  add("architecture/DATA-MODEL.md", renderDataModel(srd));
+  add("architecture/INTERFACES.md", renderInterfaces(srd));
+  for (const adr of srd.architecture.adrs) add(`architecture/decisions/${adr.id}-${slugTitle(adr.title)}.md`, renderADR(adr));
+  add("competitive/LANDSCAPE.md", renderLandscape(srd));
+  add("BUILD-PLAN.md", renderBuildPlan(srd));
   // Machine-readable build plan. Merge preserves the building agent's progress
   // (status, artifacts, tests, verify commands) across re-renders.
-  writePlan(out, mergePlan(loadPlan(out), derivePlan(srd)));
-  files.push("BUILD-PLAN.json");
-  writeFile(out, "TRACEABILITY.md", renderTraceability(srd), files);
+  add("BUILD-PLAN.json", JSON.stringify(mergePlan(loadPlan(out), derivePlan(srd)), null, 2));
+  add("TRACEABILITY.md", renderTraceability(srd));
 
   // Module PRDs (modules mode): one PRD per declared module + an index. The
   // full FR blocks live here — FUNCTIONAL.md is the cross-module index.
   if (srd.modules?.length) {
-    for (const m of srd.modules) {
-      writeFile(out, `prd/${m.id}/PRD.md`, renderModulePRD(srd, m), files);
-    }
-    writeFile(out, "prd/README.md", renderModulePrdIndex(srd), files);
+    for (const m of srd.modules) add(`prd/${m.id}/PRD.md`, renderModulePRD(srd, m));
+    add("prd/README.md", renderModulePrdIndex(srd));
   }
 
   // Design system (complex, not opted out): the design/ subtree + a
   // machine-readable token twin (mirrors SRD.json / BUILD-PLAN.json).
   if (srd.design) {
-    writeFile(out, "design/PRINCIPLES.md", renderDesignPrinciples(srd.design), files);
-    writeFile(out, "design/DESIGN-TOKENS.md", renderDesignTokens(srd.design), files);
-    writeFile(out, "design/design-tokens.json", renderDesignTokensJson(srd.design), files);
-    writeFile(out, "design/COMPONENTS.md", renderComponents(srd.design), files);
-    writeFile(out, "design/SCREENS.md", renderScreens(srd.design), files);
-    writeFile(out, "design/ACCESSIBILITY.md", renderAccessibility(srd.design), files);
+    add("design/PRINCIPLES.md", renderDesignPrinciples(srd.design));
+    add("design/DESIGN-TOKENS.md", renderDesignTokens(srd.design));
+    add("design/design-tokens.json", renderDesignTokensJson(srd.design));
+    add("design/COMPONENTS.md", renderComponents(srd.design));
+    add("design/SCREENS.md", renderScreens(srd.design));
+    add("design/ACCESSIBILITY.md", renderAccessibility(srd.design));
   }
 
   // Machine-readable manifest (what `check` re-reads).
-  writeFileSync(srdManifestPath(out), JSON.stringify(srd, null, 2) + "\n");
-  files.push("SRD.json");
+  add("SRD.json", JSON.stringify(srd, null, 2));
+  if (opts.merge) add("SRD.md", renderMergeBundle(srd));
+  return tree;
+}
 
-  if (opts.merge) {
-    writeFile(out, "SRD.md", renderMergeBundle(srd), files);
-  } else {
-    // A prior `--merge` run may have left an SRD.md behind. Drop it on a
-    // non-merge re-render — same hygiene as the decisions dir above — so the
-    // tree stays the single source of truth and `check` never validates a stale
-    // bundle (e.g. an old 🧠 the current render already resolved).
-    rmSync(join(out, "SRD.md"), { force: true });
+// What a render made before `.construct/rendered.json` existed left here, as far
+// as the SRD.json on disk can tell; null when the folder was never rendered.
+function earlierTree(out: string): Tree | null {
+  if (!existsSync(srdManifestPath(out)) && !existsSync(buildPlanPath(out))) return null;
+  try {
+    return buildTree(JSON.parse(readFileSync(srdManifestPath(out), "utf8")) as SRD, out, { merge: true, prd: true });
+  } catch {
+    return new Map();
+  }
+}
+
+// Write the full SRD tree from a built SRD model — shared by renderSRD (build
+// then emit) and renderFromSRD (load then emit). ADR and PRD filenames come from
+// titles, and the design, module and PRD subtrees can toggle off, so each render
+// also removes what an earlier one wrote and this one does not (see rendered.ts).
+function emitSRD(srd: SRD, opts: { out: string; merge: boolean; prd?: boolean; noPrd?: boolean }): RenderResult {
+  const out = opts.out;
+
+  // A render that doesn't re-pass --prd must not silently destroy previously
+  // emitted per-FR PRDs.
+  const recorded = recordedFiles(out);
+  const hasPrds = recorded
+    ? [...recorded.keys()].some((rel) => rel.startsWith("requirements/prd/") && existsSync(join(out, rel)))
+    : existsSync(srdManifestPath(out)) && existsSync(join(out, "requirements", "prd"));
+  if (!opts.prd && !opts.noPrd && hasPrds) {
+    throw new Error("requirements/prd exists from a previous --prd render — re-run with --prd to regenerate it, or --no-prd to delete it deliberately.");
+  }
+  // The plan holds the build's progress: one that cannot be read would be
+  // replaced by an empty one.
+  if (existsSync(buildPlanPath(out)) && !loadPlan(out)) {
+    throw new Error(`${buildPlanPath(out)} is unreadable, and rendering would reset the build progress it records — repair it, or delete it to start over.`);
   }
 
-  return { dir: out, files, srd };
+  const earlier = recorded ? null : earlierTree(out);
+  const tree = buildTree(srd, out, opts);
+  const kept = writeTree(out, tree, earlier);
+  return { dir: out, files: [...tree.keys()], kept, srd };
 }

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { keywords } from "./util.js";
+import { keywords, maskUrlSecrets } from "./util.js";
 import { resolveRepo } from "./clone.js";
 import { SRD_SCHEMA_VERSION, REQUIRED_NFR, DESIGN_TOKEN_CATEGORIES, COMPONENT_STATES } from "./types.js";
 import type {
@@ -572,11 +572,12 @@ export function buildSRD(brief: Brief, evidence: EvidenceItem[], opts: { level: 
   };
   for (const seed of brief.ossSeeds) {
     const ref = resolveRepo(seed);
-    const label = ref.owner && ref.repo ? `${ref.owner}/${ref.repo}` : seed;
+    const shown = maskUrlSecrets(seed);
+    const label = ref.owner && ref.repo ? `${ref.owner}/${ref.repo}` : shown;
     const ev = matchEvidence(`${ref.owner ?? ""} ${ref.repo ?? ""}`.trim() || seed, evidence, 2, ["oss", "issue", "pr"]);
     ossByKey.set(keyOf(seed), {
       name: label,
-      url: ref.webUrl ?? (/^https?:/.test(seed) ? seed : undefined),
+      url: ref.webUrl ? maskUrlSecrets(ref.webUrl) : /^https?:/.test(seed) ? shown : undefined,
       note: noteFrom(ev, evById) || "Seed OSS project mined for prior art.",
       evidence: ev,
     });

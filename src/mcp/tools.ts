@@ -184,7 +184,7 @@ export const WRITE_TOOLS: ToolDecl[] = [
     title: "Scaffold a run folder",
     description:
       "WRITES TO DISK: create the run folder and its brief from a one-line idea. The brief is a SCAFFOLD — you fill it by interviewing the user, and " +
-      "everything downstream is only as good as that interview. Do not invent the answers.",
+      "everything downstream is only as good as that interview. Do not invent the answers. Refuses a folder that already holds a brief.",
     inputSchema: {
       type: "object",
       properties: {

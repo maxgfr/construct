@@ -146,7 +146,7 @@ export function lintRequirements(srd: SRD): LintFinding[] {
 
   for (const fr of srd.functional) {
     fr.acceptance.forEach((a, i) => {
-      const then = (a.then ?? "").trim();
+      const then = (a?.then ?? "").trim();
       if (!then) return;
       const where = `${fr.id} acceptance #${i + 1}`;
       const scaffold = match(then, SCAFFOLD_THEN);

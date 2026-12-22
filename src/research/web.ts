@@ -167,9 +167,10 @@ export async function webFetchUrls(
   source: SourceKind = "market",
   fetchAll = false,
   concurrency: number = FETCH_CONCURRENCY,
-): Promise<{ items: RawItem[]; notes: string[] }> {
+): Promise<{ items: RawItem[]; notes: string[]; unavailable: string[] }> {
   const items: RawItem[] = [];
   const notes: string[] = [];
+  const unread: string[] = [];
   // Discovery shares the per-source budget across pages; but URLs the user named
   // explicitly (fetchAll) must all be fetched, never silently dropped.
   const toFetch = fetchAll ? urls : urls.slice(0, Math.max(1, Math.ceil(perSource / 2)));
@@ -192,7 +193,11 @@ export async function webFetchUrls(
 
   for (const { url, text, note, metaDescription } of fetched) {
     if (note) notes.push(note);
-    if (!text) continue;
+    if (!text) {
+      unread.push(note ?? `${url} returned no readable text.`);
+      if (!note) notes.push(unread.at(-1)!);
+      continue;
+    }
     const ex = excerptsFromText(text, url, `${labelFor(source)} — ${url}`, source, question, perSource);
     if (ex.length) {
       // A low-signal excerpt (no line matched the question — the top-of-page
@@ -215,7 +220,10 @@ export async function webFetchUrls(
       });
     }
   }
-  return { items, notes };
+  // A page named by the user that could not be read is missing evidence. Pages
+  // discovery came up with are candidates: losing one is routine, losing all of
+  // them means the source was not read.
+  return { items, notes, unavailable: fetchAll || unread.length === fetched.length ? unread : [] };
 }
 
 function labelFor(source: SourceKind): string {

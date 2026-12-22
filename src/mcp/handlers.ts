@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { analyzeRun } from "../analyze.js";
-import { initBrief, loadBrief, saveBrief, validateBrief } from "../brief.js";
+import { initBrief, loadBrief, scaffoldBrief, validateBrief } from "../brief.js";
 import { checkRun, loadEvidence } from "../check.js";
-import { stats as cacheStats } from "../research/cache.js";
+import { configureCache, stats as cacheStats } from "../research/cache.js";
 import { assignIds } from "../research/dossier.js";
-import { runAngles, runResearch } from "../research/registry.js";
+import { maskResult, runAngles, runResearch } from "../research/registry.js";
 import { stackoverflow } from "../research/stackoverflow.js";
 import { renderFromSRD, renderSRD } from "../render.js";
 import { runReview } from "../review.js";
@@ -180,11 +180,15 @@ function handleInit(args: Record<string, unknown>): unknown {
   const idea = requiredStr(args, "idea", "the product idea, in one line.");
   const out = requiredStr(args, "out", "an absolute path for the run folder.");
   if (!isAbsolute(out)) throw new ToolError("`out` must be an absolute path.");
-  const brief = initBrief(idea, new Date().toISOString());
-  const path = saveBrief(resolve(out), brief);
+  let brief: string;
+  try {
+    brief = scaffoldBrief(resolve(out), idea, new Date().toISOString());
+  } catch (e) {
+    throw new ToolError((e as Error).message);
+  }
   return {
     run: resolve(out),
-    brief: path,
+    brief,
     next:
       "The brief is a SCAFFOLD. Interview the user to fill it — who it is for, what it must do, what it must not do, what already exists — " +
       "before construct_research. Everything downstream is only as good as that interview; do not invent the answers.",
@@ -207,10 +211,47 @@ function handleStatus(run: string): unknown {
   };
 }
 
+// `offline` and `refresh` are process-wide switches under every fetch, while a
+// server may have several retrievals in flight. Those that want the same mode run
+// together; one that wants another waits, or it would put an offline retrieval
+// back on the network half-way.
+let running = { mode: "", count: 0, done: Promise.resolve(), release: () => {} };
+
+async function withCacheMode<T>(opts: { offline: boolean; refresh: boolean }, work: () => Promise<T>): Promise<T> {
+  const mode = JSON.stringify(opts);
+  while (running.count && running.mode !== mode) await running.done;
+  if (!running.count) {
+    let release = () => {};
+    const done = new Promise<void>((r) => (release = r));
+    running = { mode, count: 0, done, release };
+    configureCache(opts);
+  }
+  running.count++;
+  try {
+    return await work();
+  } finally {
+    if (--running.count === 0) {
+      configureCache({ offline: false, refresh: false });
+      running.release();
+    }
+  }
+}
+
 async function handleResearch(args: Record<string, unknown>, run: string): Promise<unknown> {
   const angles = anglesOf(args);
   const ctx = researchContext(run, angles, args);
-  const r = await runResearch(ctx, new Date().toISOString());
+  const r = await withCacheMode({ offline: bool(args.offline), refresh: ctx.refresh }, () => runResearch(ctx, new Date().toISOString()));
+  if (r.kept !== undefined) {
+    return {
+      run,
+      evidence_md: r.paths.evidenceMd,
+      angles,
+      items: r.kept,
+      kept: r.kept,
+      unavailable: r.meta.unavailable,
+      next: "Nothing was retrieved: no source answered. The previous dossier was left as it was. Retry later, or without `offline`.",
+    };
+  }
   return {
     run,
     evidence_md: r.paths.evidenceMd,
@@ -251,7 +292,9 @@ async function handleResearchAngle(args: Record<string, unknown>): Promise<unkno
     docsUrls: strArray(args.urls),
     marketUrls: strArray(args.urls),
   };
-  const { results, notes: runNotes } = angle === "so" ? { results: [await stackoverflow(query, ctx.perSource)], notes: [] as string[] } : await runAngles(ctx);
+  const { results, notes: runNotes } = await withCacheMode({ offline: false, refresh: false }, async () =>
+    angle === "so" ? { results: [maskResult(await stackoverflow(query, ctx.perSource))], notes: [] as string[] } : await runAngles(ctx),
+  );
   // Each source's own notes say why it came back empty; dropping them made an
   // outage indistinguishable from a question nobody ever asked.
   const notes = [...runNotes, ...results.flatMap((r) => r.notes)];

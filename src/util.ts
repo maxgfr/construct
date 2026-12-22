@@ -32,6 +32,24 @@ export { type ShResult, sh, shAsync, have } from "./engine.js";
 export { keywords, rankedKeywords, isStopword, slugify } from "./engine.js";
 
 /**
+ * Text with the credentials of every URL in it masked: `https://user:pass@host`
+ * and `?access_token=…`. A brief may name a private repository or a signed page,
+ * and what construct prints or writes (dossier, SRD, errors) is made to be shared.
+ * `git@` is the login every host uses, not a secret.
+ */
+export function maskUrlSecrets(text: string): string {
+  return text
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)(?!git@)[^\s/?#"'<>`]*@/gi, "$1***@")
+    .replace(
+      /([?&;](?:access_token|auth_token|private_token|token|api[_-]?key|client_secret|secret|password|passwd|sig|signature|x-amz-(?:signature|credential|security-token))=)[^\s&#"'<>`)\]]+/gi,
+      "$1***",
+    );
+}
+
+/** Whether a field says something: whitespace and bare punctuation do not. */
+export const hasWords = (s: unknown): boolean => typeof s === "string" && /[\p{L}\p{N}]/u.test(s);
+
+/**
  * One shell word. The commands this tool prints are pasted into a shell, or run
  * by a subagent, and a run folder is allowed to hold spaces, quotes or `$`.
  * Paths that need no quoting stay bare, so the common case reads as before.

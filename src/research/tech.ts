@@ -34,6 +34,7 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
     // the fold-in that pinned it.
     docItems.push(...direct.items.map((it) => ({ ...it, meta: { ...(it.meta ?? {}), pinned: true } })));
     docNotes.push(`Grounded ${ctx.docsUrls.length} docs URL(s) passed via --docs-url.`, ...direct.notes);
+    docDown.push(...direct.unavailable);
   }
   // One independent discover→fetch chain per technology; run them concurrently
   // and fold in declaration order so the dossier stays deterministic.
@@ -45,6 +46,7 @@ export async function techAngle(ctx: ResearchContext): Promise<SourceResult[]> {
     const fetched = await webFetchUrls(urls.slice(0, 1), `${tech} ${ideaKw}`, ctx.perSource, "docs", false, ctx.concurrency);
     out.items = fetched.items;
     out.notes.push(...fetched.notes);
+    out.unavailable = [...out.unavailable, ...fetched.unavailable];
     return out;
   });
   for (const r of perTech) {

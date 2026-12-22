@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BRIEF_SCHEMA_VERSION } from "./types.js";
 import type { Brief, ModuleDef } from "./types.js";
+import { writeFileAtomic } from "./engine.js";
 
 // The brief is the captured product idea — the bridge between the AI-driven
 // interview (SKILL.md playbook) and the deterministic renderer. The engine only
@@ -34,8 +35,21 @@ export function initBrief(idea: string, now: string): Brief {
 export function saveBrief(runDir: string, brief: Brief): string {
   mkdirSync(runDir, { recursive: true });
   const path = briefPath(runDir);
-  writeFileSync(path, JSON.stringify(brief, null, 2));
+  writeFileAtomic(path, JSON.stringify(brief, null, 2));
   return path;
+}
+
+/**
+ * Scaffold a run. The brief is the user's interview: hours of answers nothing can
+ * rebuild, so an existing one is only replaced when `replace` says so.
+ */
+export function scaffoldBrief(runDir: string, idea: string, now: string, opts: { replace?: boolean } = {}): string {
+  if (!opts.replace && existsSync(briefPath(runDir))) {
+    throw new Error(
+      `${briefPath(runDir)} already exists and holds this run's interview: edit it, choose another folder, or replace it with \`construct init --force\`. Nothing was written.`,
+    );
+  }
+  return saveBrief(runDir, initBrief(idea, now));
 }
 
 export function loadBrief(runDir: string, warn: (msg: string) => void = () => {}): Brief {

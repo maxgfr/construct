@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discover, resetDiscoveryProbes, webFetchUrls } from "../src/research/web.js";
 import { marketAngle } from "../src/research/market.js";
 import { runResearch } from "../src/research/registry.js";
 import { ossAngle } from "../src/research/oss.js";
+import { semanticRescore } from "../src/research/semantic.js";
+import { analyzeRun } from "../src/analyze.js";
+import { renderSRD } from "../src/render.js";
+import { maskUrlSecrets } from "../src/util.js";
 import { stackoverflow } from "../src/research/stackoverflow.js";
 import { providerFor } from "../src/providers/registry.js";
 import { resolveRepo } from "../src/clone.js";
@@ -439,6 +443,91 @@ describe("an outage is not an empty web", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the previous dossier when nothing answered at all", async () => {
+    const runDir = mkdtempSync(join(tmpdir(), "construct-outage-"));
+    try {
+      const down = vi.fn(async () => res(CHALLENGE, { status: 202 }));
+      const base = { ...ctx(), runDir, angles: ["market"] };
+      vi.stubGlobal("fetch", down);
+      // With nothing to lose, the outage itself is the dossier.
+      const empty = await runResearch(base, "T0");
+      expect(empty.kept).toBeUndefined();
+      expect(readFileSync(empty.paths.evidenceMd, "utf8")).toMatch(/Incomplete/);
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          String(url).includes("pinned.example") ? res("<p>uptime monitor for small teams, webhook alerts</p>") : res(CHALLENGE, { status: 202 }),
+        ),
+      );
+      const first = await runResearch({ ...base, marketUrls: ["https://pinned.example/kept"] }, "T1");
+      const files = () => readdirSync(first.dir).map((f) => [f, readFileSync(join(first.dir, f), "utf8")]);
+      const before = files();
+
+      vi.stubGlobal("fetch", down);
+      const second = await runResearch(base, "T2");
+      expect(second).toMatchObject({ kept: first.evidence.length, lost: [], evidence: [] });
+      expect(second.meta.unavailable!.length).toBeGreaterThan(0);
+      expect(files()).toEqual(before);
+    } finally {
+      rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+
+  it("a named page that cannot be read is missing evidence; a discovered one is a candidate", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).includes("good.example") ? res("<p>uptime monitor with webhook alerts</p>") : res("", { ok: false, status: 404 }),
+      ),
+    );
+    const urls = ["https://good.example/1", "https://gone.example/2"];
+    const named = await webFetchUrls(urls, "uptime webhook", 4, "market", true);
+    expect(named.items.length).toBeGreaterThan(0);
+    expect(named.unavailable).toHaveLength(1);
+    expect(named.unavailable[0]).toContain("gone.example");
+    expect((await webFetchUrls(urls, "uptime webhook", 4)).unavailable).toEqual([]);
+    expect((await webFetchUrls(["https://gone.example/3"], "uptime webhook", 4)).unavailable).toHaveLength(1);
+  });
+
+  it("--offline does not send the query to the embedding server either", async () => {
+    const fetchMock = vi.fn(async () => res(JSON.stringify({ embeddings: [[1, 0]] }), { contentType: "application/json" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const results = [{ source: "market" as const, items: [{ source: "market" as const, title: "t", ref: "r", score: 3, snippet: "s" }], notes: [] }];
+    configureCache({ refresh: false, offline: true });
+    const r = await semanticRescore(results, "a private question");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ available: false, results });
+    expect(r.notes.join(" ")).toMatch(/--offline/);
+  });
+
+  it("--offline wins over --refresh: a cached clone is read, never fetched", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "construct-offline-git-"));
+    const calls = join(dir, "git-calls");
+    const { PATH, CONSTRUCT_REPO_DIR } = process.env;
+    try {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin", "git"), `#!/bin/sh\necho "$@" >> '${calls}'\nexit 0\n`);
+      chmodSync(join(dir, "bin", "git"), 0o755);
+      const url = "https://example.invalid/a/b";
+      const clone = join(dir, "repos", resolveRepo(url).slug);
+      mkdirSync(join(clone, ".git"), { recursive: true });
+      writeFileSync(join(clone, "README.md"), "# b\n\nAn uptime monitor with webhook alerts.\n");
+      process.env.PATH = `${join(dir, "bin")}:${PATH}`;
+      process.env.CONSTRUCT_REPO_DIR = join(dir, "repos");
+      configureCache({ refresh: true, offline: true });
+      const c = ctx();
+      const [oss] = await ossAngle({ ...c, refresh: true, brief: { ...c.brief, ossSeeds: [url] } });
+      expect(existsSync(calls) ? readFileSync(calls, "utf8") : "").not.toMatch(/fetch|clone|pull|ls-remote/);
+      expect(oss!.items[0]!.snippet).toMatch(/webhook alerts/);
+    } finally {
+      process.env.PATH = PATH;
+      if (CONSTRUCT_REPO_DIR === undefined) delete process.env.CONSTRUCT_REPO_DIR;
+      else process.env.CONSTRUCT_REPO_DIR = CONSTRUCT_REPO_DIR;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("records the outage in the dossier and names the citations it cost", async () => {
     const runDir = mkdtempSync(join(tmpdir(), "construct-outage-"));
     try {
@@ -449,11 +538,98 @@ describe("an outage is not an empty web", () => {
       const base = { ...ctx(), runDir, angles: ["market"] };
       const first = await runResearch({ ...base, marketUrls: ["https://pinned.example/a"] }, "T");
       expect(first.lost).toEqual([]);
-      const second = await runResearch(base, "T");
+      // The pin is gone but another page answers: a new dossier, and what it cost.
+      const second = await runResearch({ ...base, marketUrls: ["https://pinned.example/b"] }, "T");
       expect(second.lost).toEqual(first.evidence.map((e) => e.id));
       expect(readFileSync(second.paths.evidenceMd, "utf8")).toMatch(/Incomplete: 3 source\(s\) could not be asked/);
     } finally {
       rmSync(runDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("credentials in a URL never reach what construct writes", () => {
+  afterEach(() => configureCache({ refresh: false, offline: false }));
+
+  it("masks userinfo and secret query parameters, and nothing else", () => {
+    expect(maskUrlSecrets("Could not clone https://user:p@ss@h.test/a/b: exit 128")).toBe("Could not clone https://***@h.test/a/b: exit 128");
+    expect(maskUrlSecrets("https://tok3n@h.test/a.git")).toBe("https://***@h.test/a.git");
+    expect(maskUrlSecrets("(https://h.test/p?page=2&access_token=abc&x=1)")).toBe("(https://h.test/p?page=2&access_token=***&x=1)");
+    for (const same of ["https://medium.com/@user/post", "ssh://git@github.com/o/r.git", "git@github.com:o/r.git", "mail me@h.test", "https://h.test/?q=a@b"]) {
+      expect(maskUrlSecrets(same)).toBe(same);
+    }
+  });
+
+  it("in the dossier, the outcome, the gap report and the SRD", async () => {
+    const runDir = mkdtempSync(join(tmpdir(), "construct-secret-"));
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          throw new Error(`cannot fetch ${url}`);
+        }),
+      );
+      configureCache({ refresh: false, offline: true });
+      const seeds = ["https://user:MARKER@example.invalid/a/b", "https://user:MARKER@example.invalid/only"];
+      const brief = {
+        schemaVersion: 1,
+        idea: "an uptime monitor",
+        product: { problem: "outages go unseen" },
+        goals: [],
+        nonGoals: [],
+        constraints: {},
+        candidateTech: [],
+        competitors: [],
+        ossSeeds: seeds,
+        featureWishlist: [{ title: "Webhook alerts" }],
+        nfrPriorities: [],
+        openQuestions: [],
+        createdAt: "",
+      };
+      writeFileSync(join(runDir, "brief.json"), JSON.stringify(brief));
+      const r = await runResearch(
+        {
+          brief,
+          runDir,
+          angles: ["market", "oss", "tech"],
+          query: "",
+          webEngine: "auto",
+          semantic: false,
+          perSource: 3,
+          concurrency: 1,
+          maxTech: 1,
+          refresh: false,
+          marketUrls: ["https://user:MARKER@page.invalid/x", "https://page.invalid/y?access_token=MARKER"],
+          docsUrls: ["https://MARKER@docs.invalid/z"],
+        },
+        "T",
+      );
+      expect(r.meta.notes.join(" ")).toMatch(/Could not clone https:\/\/\*\*\*@example\.invalid\/a\/b/);
+      expect(JSON.stringify(r)).not.toContain("MARKER");
+      for (const f of readdirSync(r.dir)) expect(readFileSync(join(r.dir, f), "utf8"), f).not.toContain("MARKER");
+
+      const gaps = analyzeRun(runDir);
+      expect(JSON.stringify(gaps)).not.toContain("MARKER");
+      expect(gaps.suggestions.filter((s) => s.startsWith("construct oss"))).toEqual([`construct oss --out ${runDir}`]);
+
+      const { srd } = renderSRD(brief, [], { level: "light", out: join(runDir, "srd"), merge: true, generatedAt: "T" });
+      expect(JSON.stringify(srd)).not.toContain("MARKER");
+    } finally {
+      rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+
+  it("in an excerpt and its reference, when the page was read", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const { maskResult } = await import("../src/research/registry.js");
+    const url = "https://user:MARKER@h.test/p";
+    const masked = maskResult({
+      source: "market",
+      items: [{ source: "market", title: `Web — ${url}`, ref: url, location: `${url}#~1`, url, score: 1, snippet: `clone ${url}` }],
+      notes: [url],
+      unavailable: [url],
+    });
+    expect(JSON.stringify(masked)).not.toContain("MARKER");
+    expect(masked.items[0]!.location).toBe("https://***@h.test/p#~1");
   });
 });

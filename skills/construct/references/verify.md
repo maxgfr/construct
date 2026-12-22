@@ -16,7 +16,8 @@ the user) honest about the build.
 | stale-tag warning | tags match the current SRD's FR ids | — |
 
 Exit ≠ 0 on any hard error. `--run-tests --strict` also fails when tasks are done
-and no command is declared: nothing ran, so nothing was proven. `--strict` upgrades "a built must-have FR has no
+and no command is declared: nothing ran, so nothing was proven. A blank or
+comment-only command is an error for the same reason. `--strict` upgrades "a built must-have FR has no
 referencing test" from warning to error — use it at every milestone gate.
 
 ## `--run-tests` (opt-in execution)

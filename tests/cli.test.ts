@@ -108,6 +108,27 @@ describe("parseArgs", () => {
     expect(trapExit(() => parseArgs(["render", "--bogus", "v"])).code).toBe(1);
   });
 
+  // An ignored option reads as obeyed. The parser runs before any command does,
+  // so a refusal here is one nothing was read, written or deleted for.
+  it.each([
+    ["init", "--idea", "x", "--offline"],
+    ["init", "--idea", "x", "--list"],
+    ["render", "--out", "r", "--json"],
+    ["render", "--out", "r", "--offline"],
+    ["check", "--out", "r", "--list"],
+    ["verify", "--out", "r", "--offline"],
+    ["review", "--out", "r", "--eco"],
+    ["web", "--out", "r", "--seeds", "o/r"],
+    ["web", "--out", "r", "--semantic"],
+    ["oss", "--out", "r", "--url", "https://x.test"],
+    ["so", "--out", "r", "--docs-url", "https://x.test"],
+    ["cache", "clean", "--out", "r"],
+    ["semantic", "down", "--json"],
+    ["research", "--out", "r", "--force"],
+  ])("exits 2 on an option the command does not take: %s %s %s %s", (...argv) => {
+    expect(trapExit(() => parseArgs(argv)).code).toBe(2);
+  });
+
   it("exits 0 on --version", () => {
     expect(trapExit(() => parseArgs(["--version"])).code).toBe(0);
   });

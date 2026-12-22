@@ -4,7 +4,7 @@ import { loadBrief } from "./brief.js";
 import { matchEvidence, GROUND_REQUIREMENT } from "./srd.js";
 import { resolveRepo } from "./clone.js";
 import { shq } from "./engine.js";
-import { shellArg } from "./util.js";
+import { maskUrlSecrets, shellArg } from "./util.js";
 import type { Brief, DossierMeta, EvidenceItem, GapReport } from "./types.js";
 
 // `construct analyze` — the post-research "what's thin?" signal. Pure read of
@@ -94,7 +94,9 @@ export function analyzeRun(runDir: string): GapReport {
     }
     return matchEvidence(q, evidence, 1, ["oss", "issue", "pr"]).length === 0;
   });
-  for (const seed of unminedSeeds) suggestions.push(`construct oss --out ${out} --seeds ${shellArg(seed)}`);
+  // A seed carrying a password is mined from the brief, never spelled out here.
+  for (const seed of unminedSeeds)
+    suggestions.push(maskUrlSecrets(seed) === seed ? `construct oss --out ${out} --seeds ${shellArg(seed)}` : `construct oss --out ${out}`);
 
   return {
     evidenceCount: evidence.length,
@@ -103,8 +105,8 @@ export function analyzeRun(runDir: string): GapReport {
     ungroundedFeatures,
     unmatchedCompetitors,
     unmatchedTech,
-    unminedSeeds,
-    suggestions,
+    unminedSeeds: unminedSeeds.map(maskUrlSecrets),
+    suggestions: [...new Set(suggestions)],
   };
 }
 

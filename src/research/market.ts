@@ -21,6 +21,7 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
   // covers a single feature is the excerpt the grounding matcher can actually
   // use. Applies to discovery too (same rationale).
   const questions = [query, ...b.featureWishlist.map((f) => `${f.title} ${f.notes ?? ""}`.trim())].filter(Boolean);
+  const unavailable: string[] = [];
   if (pinned.length) {
     const f = await webFetchUrls(pinned, questions.length ? questions : pinned.join(" "), ctx.perSource, "market", true, ctx.concurrency);
     // A pin is operator intent, not a discovery guess: keep every excerpt and
@@ -30,16 +31,16 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
     // claimed all of them were pinned.
     items.push(...f.items.map((it) => ({ ...it, meta: { ...(it.meta ?? {}), pinned: true } })));
     notes.push(`Pinned ${pinned.length} market URL(s) via --url.`, ...f.notes);
+    unavailable.push(...f.unavailable);
   }
 
   if (!query) {
-    if (items.length) return [{ source: "market", items, notes }];
+    if (pinned.length) return [{ source: "market", items, notes, unavailable }];
     return [{ source: "market", items: [], notes: ["No idea/competitors to search the market for."] }];
   }
 
   // Fill the remaining per-source budget from open-web discovery.
   const budget = ctx.perSource - items.length;
-  const unavailable: string[] = [];
   if (budget > 0) {
     const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query, ctx.webEngine, budget);
     unavailable.push(...down);
@@ -49,6 +50,7 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
       const fetched = await webFetchUrls(urls, questions, budget, "market", false, ctx.concurrency);
       items.push(...fetched.items);
       notes.push(`Market discovery via ${via} for "${query}".`, ...discoveryNotes, ...fetched.notes);
+      unavailable.push(...fetched.unavailable);
     }
   }
 

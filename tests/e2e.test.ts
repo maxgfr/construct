@@ -736,6 +736,73 @@ describe("e2e: error handling never leaks a stack trace", () => {
   });
 });
 
+describe("e2e: nothing the user has is lost, and nothing missing is silent", () => {
+  const spawn = (args: string[], cwd?: string) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", cwd });
+  const brief = (run: string) => readFileSync(join(run, "brief.json"), "utf8");
+
+  it("init refuses a run that holds a brief, and replaces it only with --force", () => {
+    const run = seeded();
+    const before = brief(run);
+    const r = spawn(["init", "--idea", "Replacement", "--out", run]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/already exists.*init --force/);
+    expect(brief(run)).toBe(before);
+    expect(spawn(["init", "--idea", "Replacement", "--run", run, "--force"]).status).toBe(0);
+    expect(JSON.parse(brief(run))).toMatchObject({ idea: "Replacement", featureWishlist: [] });
+  });
+
+  it("refuses an option the command does not take (exit 2) before writing anything", () => {
+    const cwd = tmp();
+    const r = spawn(["init", "--idea", "x", "--offline"], cwd);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/--offline does not apply to init/);
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+
+  it("research keeps the dossier on a complete outage and exits 3, in text and in JSON", () => {
+    const run = seeded();
+    const file = join(run, "evidence", "evidence.json");
+    const before = readFileSync(file, "utf8");
+    const args = ["research", "--offline", "--angles", "market", "--out", run];
+    const text = spawn(args);
+    expect(text.status).toBe(3);
+    expect(text.stderr).toMatch(/nothing was retrieved.*previous dossier \(\d+ item\(s\)\) was left as it was/);
+    const j = spawn([...args, "--json"]);
+    expect(j.status).toBe(3);
+    const out = JSON.parse(j.stdout);
+    expect(out.kept).toBe(JSON.parse(before).length);
+    expect(out.lost).toEqual([]);
+    expect(out.meta.unavailable.length).toBeGreaterThan(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(readdirSync(join(run, "evidence"))).toEqual(["evidence.json"]);
+  });
+
+  it("a page --offline cannot serve is reported by the drill: stdout stays the array, stderr and exit 3 say why", () => {
+    const r = spawn(["web", "--offline", "--url", "https://example.invalid/page", "--json", "--out", seeded()]);
+    expect(JSON.parse(r.stdout)).toEqual([]);
+    expect(r.stderr).toMatch(/not searched: Offline: https:\/\/example\.invalid\/page is not in the cache/);
+    expect(r.status).toBe(3);
+  });
+
+  it("a repository password never reaches the terminal", () => {
+    const run = seeded();
+    const b = JSON.parse(brief(run));
+    b.ossSeeds = ["https://user:MARKER@example.invalid/a/b"];
+    writeFileSync(join(run, "brief.json"), JSON.stringify(b));
+    for (const args of [
+      ["research", "--angles", "oss", "--offline"],
+      ["oss", "--offline"],
+      ["oss", "--offline", "--json"],
+      ["analyze"],
+      ["analyze", "--json"],
+    ]) {
+      const r = spawn([...args, "--out", run]);
+      expect(r.stdout + r.stderr, args.join(" ")).not.toContain("MARKER");
+      expect(r.stdout + r.stderr, args.join(" ")).toContain("example.invalid/a/b");
+    }
+  });
+});
+
 describe("e2e: --web-engine host, and the deprecated `claude` alias", () => {
   // `host` runs no keyless engine, so these drills never touch the network.
   const drill = (engine: string) =>

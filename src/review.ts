@@ -54,7 +54,35 @@ function srdClaims(srd: SRD): { id: string; kind: ClaimEvidencePair["kind"]; tex
   srd.competitive.oss.forEach((o, i) => out.push({ id: `OSS-${i + 1}`, kind: "oss", text: `${o.name}: ${o.note}`, ev: o.evidence }));
   // An id written into the claim's own prose is a citation like any other: the
   // example SRD cites its acceptance criteria that way.
-  return out.map((c) => ({ ...c, ev: [...new Set([...c.ev, ...inlineCitations(c.text)])] }));
+  return [...out.map((c) => ({ ...c, ev: [...new Set([...c.ev, ...inlineCitations(c.text)])] })), ...proseClaims(srd)];
+}
+
+// Every other sentence of the SRD that cites evidence: an ADR's context and
+// consequences, a build-plan risk, the problem statement. `check` counts those
+// citations, so one that no reviewer was ever shown must not pass as reviewed.
+// Each is its own claim, which leaves the text (and the recorded verdicts) of the
+// claims above exactly as they were.
+function proseClaims(srd: SRD): ReturnType<typeof srdClaims> {
+  const out: ReturnType<typeof srdClaims> = [];
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      const ev = [...new Set(inlineCitations(value))];
+      if (ev.length) out.push({ id: path, kind: "text", text: value, ev });
+    } else if (Array.isArray(value)) {
+      value.forEach((v, i) => walk(v, `${path}[${i}]`));
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) walk(v, path ? `${path}.${k}` : k);
+    }
+  };
+  const { functional, nonFunctional, architecture, competitive, ...rest } = srd;
+  const { adrs, ...design } = architecture;
+  for (const { title: _t, description: _d, acceptance: _a, ...f } of functional) walk(f, f.id);
+  for (const { category: _c, statement: _s, metric: _m, ...n } of nonFunctional) walk(n, n.id);
+  for (const { title: _t, decision: _d, ...a } of adrs) walk(a, `ADR-${a.id}`);
+  competitive.competitors.forEach(({ name: _n, note: _o, ...c }, i) => walk(c, `COMP-${i + 1}`));
+  competitive.oss.forEach(({ name: _n, note: _o, ...o }, i) => walk(o, `OSS-${i + 1}`));
+  walk({ ...rest, architecture: design }, "");
+  return out;
 }
 
 /** The `[E1]` / `[E1, E2]` citations written into prose. */

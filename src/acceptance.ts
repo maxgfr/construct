@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AcceptanceResult, BuildPlanDoc, SRD } from "./types.js";
+import { hasWords } from "./util.js";
 
 export interface CommandObservation {
   command: string;
@@ -26,6 +27,9 @@ export function executeAcceptance(
     if (requirementIds.has(fr.id)) errors.push(`Duplicate requirement id ${fr.id}.`);
     requirementIds.add(fr.id);
     if (!fr.acceptance.length) errors.push(`${fr.id}: no acceptance criteria; an empty requirement cannot pass execution verification.`);
+    fr.acceptance.forEach((a, index) => {
+      if (![a?.given, a?.when, a?.then].every(hasWords)) errors.push(`${fr.id}[${index}] has an empty given/when/then; a passing command would prove nothing.`);
+    });
   }
   const entries = plan.tasks.flatMap((task) => {
     if (task.verify.criteria !== undefined && !Array.isArray(task.verify.criteria)) {

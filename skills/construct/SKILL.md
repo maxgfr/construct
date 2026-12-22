@@ -124,7 +124,7 @@ No `npm install`, no API keys. `--help` has the full surface; this is the map.
 
 | Command | What it does |
 |---|---|
-| `init --idea "<s>" --out <run>` | scaffold the run folder + `brief.json` |
+| `init --idea "<s>" --out <run>` | scaffold the run folder + `brief.json`. Refuses a run that already has a brief; `--force` replaces it, only on the user's explicit yes |
 | `brainstorm --out <run> [--merge]` | optional divergent board; `--merge` folds kept ideas into the brief, parked ones into `openQuestions` (a gate-blocking 🧠) |
 | `research --out <run> [--angles …] [--url …] [--docs-url …]` | gather evidence into `<run>/evidence/`. **This is the only command that grounds anything.** |
 | `analyze --out <run>` | what is thin — every claim that will render UNGROUNDED, with the drill that fixes it. Never gates. |
@@ -154,9 +154,10 @@ Three behaviours worth knowing before they surprise you:
   (`references/requirements-rubric.md`.)
 
 **Conventions.** `--out <run>` (alias `--run`); `--q <focus>` (alias
-`--question`). `--refresh` ignores the page cache and re-clones OSS repos;
-`--offline` works from the page cache and existing clones alone, asks no search
-engine or API, and reports each miss.
+`--question`). `--refresh` ignores the page cache and re-fetches OSS repos;
+`--offline` works from the page cache and existing clones alone, makes no request
+at all (not even to the embedding server), wins over `--refresh`, and reports
+each miss.
 `--web-engine auto|searxng|ddg|host|firecrawl` pins discovery (`host` hands it to
 your built-in web search; `claude` is a deprecated alias of `host`; `firecrawl` is
 explicit-only — `auto` never probes it); `--firecrawl <url|off>` points the
@@ -166,9 +167,11 @@ many candidate technologies `tech` grounds; `--per-source <n>` (default 6) how
 much evidence each source keeps; `--source <kind>` reclassifies `web --url`
 pages. Most commands take `--json` — prefer it whenever you branch on the result.
 
-**Exit codes.** `0` ok · `1` gate failure, usage error or runtime error · `2`
-orchestration precondition failure, including a phase whose worklist does not
-exist yet (the message names the command that produces it). `analyze` never gates.
+**Exit codes.** `0` ok · `1` gate failure, usage error or runtime error · `2` an
+option the command does not take, or an orchestration phase whose worklist does
+not exist yet (the message names the command that produces it) · `3` incomplete
+retrieval: `research` or a drill printed or wrote what it got, and stderr lists
+what it could not read as `not searched:`. `analyze` never gates.
 
 Semantic verdicts bind to the full claim and cited evidence content, including
 text beyond the displayed excerpt. Keep the generated `VERIFY.todo.json` while
@@ -352,7 +355,9 @@ loop to completion; only pause to ask the user a real decision.
 | `render` refuses: "requirements/prd exists" | A previous render used `--prd`. Re-pass `--prd` to regenerate it, or `--no-prd` to delete it deliberately. |
 | `check --semantic` exits 1 with no obvious cause | It is fail-closed. Run `review`, adjudicate every pair, `review --apply`, *then* `--semantic`. A re-render since the review also invalidates it. |
 | `orchestrate --phase <p>` exits 2 | That phase's worklist does not exist yet; the message names the command that produces it. |
-| `research` prints `not searched:` | An engine or API refused or was down. That is not "nothing exists": never write it as an absence. Retry later, or pin pages from your own web search with `research --url <u,...>`. |
+| `research` or a drill exits 3 and prints `not searched:` | An engine, an API or a page you named could not be read. That is not "nothing exists": never write it as an absence. Retry later, or pin pages from your own web search with `research --url <u,...>`. When nothing at all answered, the previous dossier is left as it was. |
+| `render` prints `kept:` | Files in a generated folder that construct did not write, or that were edited since. It never deletes them. Remove a leftover ADR or PRD yourself, or `check` keeps reading it. |
+| `render` refuses: "construct did not write it" | A file of the user's sits where a generated one goes. Move it, or render into another folder. |
 | Research returns nothing | Sharpen vague `candidateTech`/`competitors` and re-run. Then use your own web search and pin the pages: `research --url <u,...>`. **Stop after two empty attempts** — record an assumption or an `openQuestion` and move on. A thin, honest SRD beats a fabricated citation. |
 | Tests reference FR ids the SRD no longer has | A re-render renumbered them. Retag the tests; `verify` lists the stale ids. |
 | A run is unexpectedly slow | `construct cache status`. A cold cache costs a full fetch per page; `--offline` works from the cache alone. Per-angle cost is in `evidence/meta.json` and at the foot of `EVIDENCE.md`. |

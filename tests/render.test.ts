@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,10 +83,16 @@ describe("renderSRD", () => {
   it("clears stale id-derived ADR files on re-render", () => {
     const out = freshDir();
     renderSRD(brief, evidence, { level: "complex", out, merge: false, generatedAt: "T" });
-    const stale = join(out, "architecture/decisions/9999-stale-orphan.md");
-    writeFileSync(stale, "# stale\n> 🧠 leftover\n");
-    renderSRD(brief, evidence, { level: "complex", out, merge: false, generatedAt: "T" });
-    expect(existsSync(stale)).toBe(false);
+    const decisions = () => readdirSync(join(out, "architecture/decisions"));
+    const before = decisions();
+    const srd = JSON.parse(readFileSync(join(out, "SRD.json"), "utf8")) as SRD;
+    srd.architecture.adrs[0]!.title = "Renamed decision";
+    writeFileSync(join(out, "SRD.json"), JSON.stringify(srd));
+    renderFromSRD(out, { merge: false, prd: false });
+    const id = srd.architecture.adrs[0]!.id;
+    expect(decisions()).toContain(`${id}-renamed-decision.md`);
+    expect(decisions().filter((f) => f.startsWith(id))).toHaveLength(1);
+    expect(decisions()).toHaveLength(before.length);
   });
 
   it("drops a stale SRD.md from a prior --merge run when re-rendering without --merge", () => {
@@ -409,5 +415,104 @@ describe("renderSRD modules mode (per-module PRDs)", () => {
     for (const f of ["prd/README.md", "prd/capture/PRD.md", "requirements/FUNCTIONAL.md", "TRACEABILITY.md", "SRD.json"]) {
       expect(readFileSync(join(a, f), "utf8")).toBe(readFileSync(join(b, f), "utf8"));
     }
+  });
+});
+
+describe("a render only deletes and overwrites what construct wrote", () => {
+  const complex = (out: string, over: Partial<Parameters<typeof renderSRD>[2]> = {}) =>
+    renderSRD(modulesBrief, evidence, { level: "complex", out, merge: false, generatedAt: "T", ...over });
+  const editSRD = (out: string, fn: (srd: SRD) => void) => {
+    const srd = JSON.parse(readFileSync(join(out, "SRD.json"), "utf8")) as SRD;
+    fn(srd);
+    writeFileSync(join(out, "SRD.json"), JSON.stringify(srd));
+  };
+  // A run rendered by a version that kept no record of its files.
+  const forget = (out: string) => rmSync(join(out, ".construct"), { recursive: true, force: true });
+
+  it.each([false, true])("keeps the user's notes in every generated directory (rendered by an earlier version: %s)", (legacy) => {
+    const out = freshDir();
+    complex(out, { prd: true });
+    if (legacy) forget(out);
+    const notes = ["design/notes.txt", "prd/notes.txt", "architecture/decisions/0099-ours.md", "requirements/prd/notes.txt"];
+    for (const n of notes) writeFileSync(join(out, n), "mine");
+
+    const r = renderFromSRD(out, { merge: false, prd: false, noPrd: true });
+    for (const n of notes) expect(readFileSync(join(out, n), "utf8"), n).toBe("mine");
+    expect([...r.kept].sort()).toEqual([...notes].sort());
+    // What construct wrote and no longer emits is gone, notes or not.
+    expect(readdirSync(join(out, "requirements/prd"))).toEqual(["notes.txt"]);
+    // And the user's note does not read as a PRD tree to protect.
+    expect(() => renderFromSRD(out, { merge: false, prd: false })).not.toThrow();
+
+    complex(out, { level: "light" });
+    expect(readdirSync(join(out, "design"))).toEqual(["notes.txt"]);
+  });
+
+  it("leaves no empty directory behind when it wrote everything in it", () => {
+    const out = freshDir();
+    complex(out);
+    renderSRD(brief, evidence, { level: "light", out, merge: false, generatedAt: "T" });
+    expect(existsSync(join(out, "design"))).toBe(false);
+    expect(existsSync(join(out, "prd"))).toBe(false);
+  });
+
+  it("keeps a generated file the user edited once nothing emits it any more, and says so", () => {
+    const out = freshDir();
+    complex(out, { merge: true });
+    writeFileSync(join(out, "SRD.md"), "my annotated copy");
+    expect(renderFromSRD(out, { merge: false, prd: false }).kept).toEqual(["SRD.md"]);
+    expect(readFileSync(join(out, "SRD.md"), "utf8")).toBe("my annotated copy");
+  });
+
+  it("refuses to overwrite a file it did not write, before writing anything", () => {
+    const out = freshDir();
+    mkdirSync(join(out, "design"));
+    writeFileSync(join(out, "design/PRINCIPLES.md"), "our own principles");
+    expect(() => complex(out)).toThrow(/design\/PRINCIPLES\.md already exist/);
+    expect(readFileSync(join(out, "design/PRINCIPLES.md"), "utf8")).toBe("our own principles");
+    expect(readdirSync(out)).toEqual(["design"]);
+  });
+
+  it("leaves the previous tree whole when the edited SRD.json cannot be rendered", () => {
+    const out = freshDir();
+    complex(out);
+    const before = readdirSync(join(out, "design"));
+    editSRD(out, (s) => delete (s.architecture.adrs[0] as Partial<SRD["architecture"]["adrs"][number]>).title);
+    expect(() => renderFromSRD(out, { merge: false, prd: false })).toThrow();
+    expect(readdirSync(join(out, "design"))).toEqual(before);
+    expect(existsSync(join(out, "prd/README.md"))).toBe(true);
+  });
+
+  it("refuses to reset the build progress of a plan it cannot read", () => {
+    const out = freshDir();
+    complex(out);
+    writeFileSync(join(out, "BUILD-PLAN.json"), '{ "tasks": [ {"status": "done"}, ]');
+    expect(() => renderFromSRD(out, { merge: false, prd: false })).toThrow(/BUILD-PLAN\.json is unreadable/);
+    expect(readFileSync(join(out, "BUILD-PLAN.json"), "utf8")).toContain('"done"');
+  });
+
+  it("never writes or deletes outside the run folder", () => {
+    const elsewhere = freshDir();
+    const linked = freshDir();
+    writeFileSync(join(elsewhere, "PRINCIPLES.md"), "another project");
+    symlinkSync(elsewhere, join(linked, "design"));
+    expect(() => complex(linked)).toThrow(/outside/);
+    expect(readdirSync(elsewhere)).toEqual(["PRINCIPLES.md"]);
+
+    const parent = freshDir();
+    const out = join(parent, "run");
+    complex(out);
+    editSRD(out, (s) => (s.modules![0]!.id = "../../escaped"));
+    expect(() => renderFromSRD(out, { merge: false, prd: false })).toThrow(/outside/);
+    expect(readdirSync(parent)).toEqual(["run"]);
+
+    // The record of what was written is a file too: it cannot name a victim.
+    writeFileSync(join(parent, "victim.txt"), "x");
+    editSRD(out, (s) => (s.modules![0]!.id = "capture"));
+    const record = join(out, ".construct/rendered.json");
+    const sha = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"; // of "x"
+    writeFileSync(record, JSON.stringify({ files: { ...JSON.parse(readFileSync(record, "utf8")).files, "../victim.txt": sha } }));
+    renderFromSRD(out, { merge: false, prd: false });
+    expect(existsSync(join(parent, "victim.txt"))).toBe(true);
   });
 });

@@ -4,10 +4,10 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import { VERSION, ALL_SOURCE_KINDS, WEB_ENGINE_INPUTS, normalizeWebEngine } from "./types.js";
 import type { Angle, ResearchContext, WebEngine, EvidenceItem, DossierMeta, Level, SourceResult, SourceKind, BuildPlanDoc } from "./types.js";
-import { shellArg, slugify } from "./util.js";
-import { initBrief, saveBrief, loadBrief, validateBrief } from "./brief.js";
+import { maskUrlSecrets, shellArg, slugify } from "./util.js";
+import { scaffoldBrief, saveBrief, loadBrief, validateBrief } from "./brief.js";
 import { initBrainstorm, loadBrainstorm, saveBrainstorm, mergeBrainstorm, brainstormCounts, writeBrainstormMd } from "./brainstorm.js";
-import { runResearch } from "./research/registry.js";
+import { maskResult, runResearch } from "./research/registry.js";
 import { FETCH_CONCURRENCY, MAX_TECH } from "./config.js";
 import { configureCache, clean as cacheClean, stats as cacheStats } from "./research/cache.js";
 import { marketAngle } from "./research/market.js";
@@ -34,11 +34,14 @@ Turn a product idea into a grounded, buildable SRD suite. Interview → research
 check. Grounding is advisory; structural completeness is enforced.
 
 Usage:
-  construct init     --idea "<one-liner>" [--out <dir>]
+  construct init     --idea "<one-liner>" [--out <dir>] [--force]
   construct brainstorm --out <run> [--merge] [--json]
   construct research --out <run> [--angles market,oss,tech,semantic] [--q "<focus>"] [--url <u,...>] [--semantic]
   construct analyze  --out <run> [--json]
-  construct web|oss|tech|so --out <run> [--q "<focus>"] [--url <u,...>] [--seeds <u,...>]
+  construct web      --out <run> [--q "<focus>"] [--url <u,...>] [--json]
+  construct oss      --out <run> [--q "<focus>"] [--seeds <u,...>] [--json]
+  construct tech     --out <run> [--q "<focus>"] [--docs-url <u,...>] [--json]
+  construct so       --out <run> [--q "<focus>"] [--json]
   construct render   --out <run> [--level light|complex] [--merge] [--no-design] [--prd|--no-prd]
   construct render   --out <run> --from-srd [--merge] [--prd|--no-prd]
   construct check    --out <run> [--min-grounding <0-100>] [--semantic [--allow-unverified]] [--json]
@@ -53,10 +56,12 @@ Usage:
 
 Commands:
   init       Scaffold a run folder + brief.json (fill it via the interview).
+             Refuses a folder that already holds a brief, unless --force.
   brainstorm Divergent ideation BEFORE the interview: scaffold a board of
              candidate ideas (brainstorm.json + BRAINSTORM.md). --merge folds
              kept ideas into brief.json (parked → 🧠 openQuestions).
   research   Gather evidence across angles into <run>/evidence (a dossier).
+             When no source answers, the previous dossier is kept as it was.
   analyze    Report what is thin (gaps that will render ungrounded) + drill commands.
   web        Drill the market/web angle.       oss   Drill OSS prior-art mining.
   tech       Drill tech docs + StackOverflow.   so    Drill StackOverflow only.
@@ -67,7 +72,9 @@ Commands:
              standalone PRD per functional requirement + an index.
              --from-srd re-emits the tree from an edited SRD.json WITHOUT
              rebuilding it (the enrich→re-render path; keeps markdown in sync
-             with the gated manifest).
+             with the gated manifest). A re-render removes the files earlier
+             renders wrote and this one does not; it never deletes or
+             overwrites a file construct did not write.
   check      Hard structural gate + advisory grounding-coverage report.
              --semantic also folds in the review verdicts (fails on a claim its
              cited evidence does not support).
@@ -102,6 +109,7 @@ Commands:
 Options:
   --idea <s>           One-line product idea                     (required for init)
   --out <dir>          The run folder                            (required for most)
+  --force              For 'init': replace the brief already in the run folder
   --angles <list>      market,oss,tech,semantic   (default: market,oss,tech)
   --q, --question <s>  Focus the research/drill on a sub-question
   --url <u,...>        For 'web': specific page(s) to fetch + PRINT (drill only —
@@ -153,13 +161,24 @@ Options:
   --no-prd             For 'render': deliberately delete an existing requirements/prd/
                        (without it, a render that omits --prd refuses to destroy the tree)
   --semantic           Rescore evidence with the local embedding model
-  --refresh            Ignore the page cache and re-clone mined OSS repos
+  --refresh            Ignore the page cache and re-fetch mined OSS repos
+                       (--offline wins when both are given)
   --offline            Work only from the page cache; never hit the network
                        (a miss is reported honestly, never treated as empty)
   --all                For 'cache clean': drop fresh entries too
   --json               Machine-readable output
   -h, --help           Show this help
   -v, --version        Show version
+
+An option its command does not take is refused (exit 2) before anything is read
+or written.
+
+Exit codes:
+  0  ok
+  1  gate failure, usage error or runtime error
+  2  an option the command does not take, or an orchestrate phase that is not ready
+  3  incomplete retrieval: a source or a named page could not be read. The rest
+     was printed or written, and what is missing is listed as "not searched"
 
 Workflow:
   construct init --idea "..." --out ./my-idea     # then fill brief.json (interview)
@@ -211,8 +230,6 @@ const VALUE_FLAGS = new Set([
   "adr",
   "concurrency",
   "max-tech",
-  // `mcp` only. The flag sets are global, so these are accepted (and ignored)
-  // on every command — the same as --phase and --list already are.
   "transport",
   "port",
   "bind",
@@ -236,14 +253,43 @@ const BOOL_FLAGS = new Set([
   "list",
   "offline",
   "all",
-  // `mcp` only.
+  "force",
   "allow-remote",
   "allow-write",
 ]);
 
-function fail(message: string): never {
-  process.stderr.write(`construct: ${message}\n`);
-  process.exit(1);
+// What each command takes. A flag that does nothing for a command is refused, not
+// ignored: `init --offline` or `render --json` would otherwise look obeyed.
+const RUN = ["out", "run"];
+const SEARCH = [...RUN, "q", "question", "per-source", "refresh", "offline", "json"];
+const DRILL = [...SEARCH, "web-engine", "firecrawl"];
+const COMMAND_FLAGS: Record<string, string[]> = {
+  init: [...RUN, "idea", "force"],
+  brainstorm: [...RUN, "merge", "json"],
+  research: [...DRILL, "angles", "url", "seeds", "docs-url", "concurrency", "max-tech", "semantic"],
+  analyze: [...RUN, "json"],
+  web: [...DRILL, "url", "source", "concurrency"],
+  oss: [...DRILL, "seeds"],
+  tech: [...DRILL, "docs-url", "concurrency", "max-tech"],
+  so: SEARCH,
+  render: [...RUN, "level", "merge", "no-design", "prd", "no-prd", "from-srd"],
+  check: [...RUN, "min-grounding", "semantic", "allow-unverified", "json"],
+  review: [...RUN, "apply", "max-review", "json"],
+  verify: [...RUN, "app", "acceptance", "run-tests", "strict", "json"],
+  status: [...RUN, "json"],
+  orchestrate: [...RUN, "phase", "adr", "eco", "list"],
+  semantic: [],
+  firecrawl: [],
+  cache: ["all", "json"],
+  mcp: [...RUN, "transport", "port", "bind", "allow-origin", "max-response-bytes", "allow-remote", "allow-write"],
+};
+
+/** Some source or named page was not read: what was printed or written is partial. */
+const EXIT_INCOMPLETE = 3;
+
+function fail(message: string, code = 1): never {
+  process.stderr.write(`construct: ${maskUrlSecrets(message)}\n`);
+  process.exit(code);
 }
 
 function oneOf<T extends string>(name: string, value: string, allowed: readonly T[]): T {
@@ -267,10 +313,10 @@ type Parsed = CommandArgs;
 export function parseCli(argv: string[]): Parsed {
   let parsed: ParsedArgs;
   try {
-    parsed = parseArgs(argv, { commands: COMMANDS, valueFlags: VALUE_FLAGS, boolFlags: BOOL_FLAGS });
+    parsed = parseArgs(argv, { commands: COMMANDS, valueFlags: VALUE_FLAGS, boolFlags: BOOL_FLAGS, commandFlags: COMMAND_FLAGS });
   } catch (e) {
     if (!(e instanceof UsageError)) throw e;
-    fail(e.message);
+    fail(e.message, e.message.includes(" does not apply to ") ? 2 : 1);
   }
   if (parsed.kind === "help") {
     process.stdout.write(HELP);
@@ -349,9 +395,11 @@ function buildResearchContext(p: Parsed, runDir: string, angles: Angle[]): Resea
   };
 }
 
-function printDrill(p: Parsed, results: SourceResult[], idea: string, angles: Angle[]): void {
+function printDrill(p: Parsed, drilled: SourceResult[], idea: string, angles: Angle[]): void {
+  const results = drilled.map(maskResult);
   const evidence = assignIds(results);
   const unavailable = [...new Set(results.flatMap((r) => r.unavailable ?? []))];
+  if (unavailable.length) process.exitCode = EXIT_INCOMPLETE;
   if (p.bools.has("json")) {
     // stdout stays the bare array callers parse; an outage must still be heard.
     for (const u of unavailable) process.stderr.write(`construct: not searched: ${u}\n`);
@@ -372,6 +420,11 @@ function printDrill(p: Parsed, results: SourceResult[], idea: string, angles: An
   process.stdout.write(renderEvidenceMarkdown(evidence, meta) + "\n");
 }
 
+/** What a render left alone, so an orphan it could not prove was its own is not a surprise. */
+function keptLine(kept: string[]): string[] {
+  return kept.length ? [`  kept:     ${kept.join(", ")} (not written by construct, or edited since — yours to keep or delete)`] : [];
+}
+
 async function main(): Promise<void> {
   const p = parseCli(process.argv.slice(2));
 
@@ -379,9 +432,9 @@ async function main(): Promise<void> {
     case "init": {
       const idea = p.values.idea;
       if (!idea) fail('missing --idea "<one-liner>"');
-      const out = p.values.out ? resolve(p.values.out) : resolve(slugify(idea) || "construct-run");
-      const brief = initBrief(idea, new Date().toISOString());
-      const path = saveBrief(out, brief);
+      const named = (p.values.out || p.values.run || "").trim();
+      const out = resolve(named || slugify(idea) || "construct-run");
+      const path = scaffoldBrief(out, idea, new Date().toISOString(), { replace: p.bools.has("force") });
       process.stderr.write(
         [
           `construct: scaffolded a run at ${out}`,
@@ -452,8 +505,20 @@ async function main(): Promise<void> {
       const v = validateBrief(ctx.brief);
       for (const w of v.warnings) process.stderr.write(`  ⚠ ${w}\n`);
       const r = await runResearch(ctx, new Date().toISOString());
+      if (r.meta.unavailable) process.exitCode = EXIT_INCOMPLETE;
       if (p.bools.has("json")) {
-        process.stdout.write(JSON.stringify({ dir: r.dir, meta: r.meta }, null, 2) + "\n");
+        const { dir, meta, lost, kept } = r;
+        process.stdout.write(JSON.stringify({ dir, meta, lost, ...(kept === undefined ? {} : { kept }) }, null, 2) + "\n");
+        return;
+      }
+      if (r.kept !== undefined) {
+        process.stderr.write(
+          [
+            `construct: nothing was retrieved — no source answered. The previous dossier (${r.kept} item(s)) was left as it was.`,
+            ...(r.meta.unavailable ?? []).map((u) => `  ⚠ not searched: ${u}`),
+            `  dossier:  ${r.paths.evidenceMd}`,
+          ].join("\n") + "\n",
+        );
         return;
       }
       const bySource = r.meta.sources.map((s) => `${s}: ${r.evidence.filter((e) => e.source === s).length}`);
@@ -490,8 +555,7 @@ async function main(): Promise<void> {
           // The user named these URLs explicitly: file them under the source kind
           // they asked for (default market) and fetch ALL of them, not half.
           const source = oneOf<SourceKind>("source", p.values.source ?? "market", ALL_SOURCE_KINDS);
-          const { items, notes } = await webFetchUrls(urls, q, ctx.perSource, source, true);
-          results = [{ source, items, notes }];
+          results = [{ source, ...(await webFetchUrls(urls, q, ctx.perSource, source, true, ctx.concurrency)) }];
         } else {
           results = await marketAngle(ctx);
         }
@@ -519,6 +583,7 @@ async function main(): Promise<void> {
           [
             `construct: re-emitted the SRD tree from ${join(out, "SRD.json")}`,
             `  files:    ${r.files.length} (${r.srd.functional.length} FR · ${r.srd.nonFunctional.length} NFR · ${r.srd.architecture.adrs.length} ADR)`,
+            ...keptLine(r.kept),
             `  next:     construct check --out ${shellArg(out)}`,
           ].join("\n") + "\n",
         );
@@ -545,6 +610,7 @@ async function main(): Promise<void> {
           `  files:    ${r.files.length} (${r.srd.functional.length} FR · ${r.srd.nonFunctional.length} NFR · ${r.srd.architecture.adrs.length} ADR)`,
           ...(design ? [`  design:   ${design.components.length} components · ${design.tokens.length} tokens · a11y ${design.accessibility.standard}`] : []),
           `  manifest: ${join(out, "SRD.json")}`,
+          ...keptLine(r.kept),
           `  next:     construct check --out ${shellArg(out)}`,
         ].join("\n") + "\n",
       );

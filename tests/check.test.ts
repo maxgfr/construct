@@ -221,8 +221,56 @@ describe("checkRun — opt-in grounding threshold (--min-grounding)", () => {
   it("reports the actual percentage over all groundable claims", () => {
     const r = checkRun(renderRun(), { minGrounding: 50 });
     const c = r.coverage;
-    const expected = Math.round(((c.frGrounded + c.nfrGrounded + c.adrGrounded) / (c.frTotal + c.nfrTotal + c.adrTotal)) * 100);
-    expect(r.grounding!.actualPct).toBe(expected);
+    const exact = ((c.frGrounded + c.nfrGrounded + c.adrGrounded) / (c.frTotal + c.nfrTotal + c.adrTotal)) * 100;
+    // Cut at two decimals, never rounded up: the figure must not contradict the verdict.
+    expect(r.grounding!.actualPct).toBeLessThanOrEqual(exact);
+    expect(exact - r.grounding!.actualPct).toBeLessThan(0.01);
+  });
+
+  it("does not round the coverage up to the threshold", () => {
+    const dir = renderRun();
+    const claims = (s: SRD) => [
+      ...s.functional.map((f) => (ev: string[]) => (f.rationaleEvidence = ev)),
+      ...s.nonFunctional.map((n) => (ev: string[]) => (n.rationaleEvidence = ev)),
+      ...s.architecture.adrs.map((a) => (ev: string[]) => (a.evidence = ev)),
+    ];
+    // 10 of 15 claims grounded: 66.67 %.
+    mutateSRD(dir, (s) => {
+      while (claims(s).length > 15) s.nonFunctional.pop();
+      while (claims(s).length < 15) s.architecture.adrs.push({ ...s.architecture.adrs[0]!, id: `9${claims(s).length}` });
+      claims(s).forEach((set, i) => set(i < 10 ? ["E1"] : []));
+    });
+    const at = (minGrounding: number) => checkRun(dir, { minGrounding }).grounding!;
+    expect(at(66)).toEqual({ threshold: 66, actualPct: 66.66, ok: true });
+    expect(at(66.6).ok).toBe(true);
+    expect(at(67)).toEqual({ threshold: 67, actualPct: 66.66, ok: false });
+    expect(formatCheckReport(checkRun(dir, { minGrounding: 67 }), dir)).toMatch(/FAIL — 66\.66% of groundable claims/);
+    // Reached exactly is reached, whatever the float behind the threshold.
+    mutateSRD(dir, (s) => claims(s).forEach((set, i) => set(i < 3 ? ["E1"] : [])));
+    expect(at(20).ok).toBe(true);
+    expect(at(0.2 * 100).ok).toBe(true);
+  });
+});
+
+describe("checkRun — acceptance criteria say something", () => {
+  it.each([
+    [{ given: "", when: "", then: "" }, "given/when/then"],
+    [{ given: "a signed-in user", when: "they save an article", then: "  \n" }, "then"],
+    [{ given: "a signed-in user", when: "…", then: "the article is listed" }, "when"],
+    [{ given: "a signed-in user", then: "the article is listed" }, "when"],
+    [null, "given/when/then"],
+  ])("fails on %j", (criterion, missing) => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => (s.functional[0]!.acceptance = [s.functional[0]!.acceptance[0]!, criterion as never]));
+    const r = checkRun(dir);
+    expect(r.ok).toBe(false);
+    expect(r.structural.errors).toContain(`FR-001 acceptance #2 has no ${missing} — write the criterion or remove it.`);
+  });
+
+  it("holds the accessibility requirements to the same rule", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => (s.design!.accessibility.requirements[0]!.acceptance = [{ given: " ", when: "", then: "" }]));
+    expect(checkRun(dir).structural.errors.join(" ")).toMatch(/Accessibility requirement \S+ acceptance #1 has no given\/when\/then/);
   });
 });
 
@@ -581,6 +629,62 @@ describe("checkRun — placeholder words vs decisions", () => {
     );
     expect(r.ok).toBe(true);
     expect(r.structural.errors.join(" ")).not.toMatch(/Unresolved decision/);
+  });
+});
+
+describe("checkRun --semantic — a citation in prose is reviewed like any other", () => {
+  // Every structured citation is gone; one sentence still cites E5 (or a build-plan risk does).
+  const onlyCites = (dir: string, cite: (s: SRD) => void) =>
+    mutateSRD(dir, (s) => {
+      s.functional.forEach((f) => (f.rationaleEvidence = []));
+      s.nonFunctional.forEach((n) => (n.rationaleEvidence = []));
+      s.architecture.adrs.forEach((a) => (a.evidence = []));
+      s.competitive.competitors.forEach((c) => (c.evidence = []));
+      s.competitive.oss.forEach((o) => (o.evidence = []));
+      const clean = (v: unknown): unknown =>
+        typeof v === "string"
+          ? v.replace(/ ?\[E\d+\]/g, "")
+          : Array.isArray(v)
+            ? v.map(clean)
+            : v && typeof v === "object"
+              ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]))
+              : v;
+      Object.assign(s, clean(s));
+      cite(s);
+    });
+  const cases: [string, (s: SRD) => void][] = [
+    ["ADR-0001.consequences", (s) => (s.architecture.adrs[0]!.consequences = "Imports stall above 5,000 entries [E5].")],
+    ["ADR-0001.context", (s) => (s.architecture.adrs[0]!.context = "Bulk imports are where these tools break [E5].")],
+    ["buildPlan[0].risks[0]", (s) => (s.buildPlan[0]!.risks = ["The import may stall [E5]."])],
+    ["product.problem", (s) => (s.product.problem = "Saved articles are lost on import [E5].")],
+  ];
+
+  it.each(cases)("%s", (claimId, cite) => {
+    const dir = renderRun();
+    onlyCites(dir, cite);
+    const wl = runReview(dir);
+    expect(wl.pairs.map((p) => `${p.claimId}·${p.evidenceId}`)).toEqual([`${claimId}·E5`]);
+    // Handing the worklist back unjudged is not a review.
+    applyVerdicts(dir, join(dir, "VERIFY.todo.json"));
+    expect(checkRun(dir, { semantic: true }).semanticError).toMatch(/lack an adjudicated verdict/);
+
+    const judge = (verdict: string) => {
+      writeFileSync(join(dir, "v.json"), JSON.stringify(wl.pairs.map((p) => ({ ...p, verdict, note: "" }))));
+      applyVerdicts(dir, join(dir, "v.json"));
+      return checkRun(dir, { semantic: true });
+    };
+    expect(judge("refuted").ok).toBe(false);
+    expect(judge("supported").ok).toBe(true);
+  });
+
+  it("does not disturb the verdicts recorded on the ADR's own decision", () => {
+    const dir = renderRun();
+    onlyCites(dir, (s) => (s.architecture.adrs[0]!.evidence = ["E2"]));
+    const before = runReview(dir).pairs.find((p) => p.claimId === "ADR-0001")!;
+    mutateSRD(dir, (s) => (s.architecture.adrs[0]!.consequences = "Imports stall [E5]."));
+    const after = runReview(dir).pairs;
+    expect(after.find((p) => p.claimId === "ADR-0001")!.fingerprint).toBe(before.fingerprint);
+    expect(after.map((p) => p.claimId)).toContain("ADR-0001.consequences");
   });
 });
 

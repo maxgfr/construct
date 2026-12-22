@@ -98,5 +98,5 @@ exactly like the rest of the SRD.
 ## Opting out
 
 `construct render --out <run> --level complex --no-design` skips the subtree
-entirely (and a re-render clears any previously rendered `design/`). `light`
+entirely (and a re-render removes the `design/` files it wrote before). `light`
 never renders it.

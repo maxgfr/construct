@@ -71,6 +71,10 @@ function runCommand(command: string, cwd: string): { command: string; ok: boolea
   return { command, ok: r.ok, exitCode: r.status };
 }
 
+// `sh -c ""` exits 0, and so does a line that is only a comment: running one
+// would record a passing check that checked nothing.
+const runsNothing = (command: unknown): boolean => typeof command !== "string" || command.split("\n").every((l) => /^\s*(#.*)?$/.test(l));
+
 export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -118,6 +122,7 @@ export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResul
     for (const frId of t.frIds) {
       if (!frById.has(frId)) errors.push(`${t.id} references unknown requirement "${frId}".`);
     }
+    if ((t.verify?.commands ?? []).some(runsNothing)) errors.push(`${t.id} has a blank verify command — write the command or remove the entry.`);
     for (const a of t.acceptance) {
       const fr = frById.get(a.frId);
       if (!fr) errors.push(`${t.id} acceptance ref points at unknown requirement "${a.frId}".`);
@@ -242,7 +247,9 @@ export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResul
   let commandResults: VerifyResult["commandResults"];
   if (opts.runTests) {
     commandResults = [];
-    if (plan.conventions.testCommand) {
+    if (typeof plan.conventions.testCommand === "string" && runsNothing(plan.conventions.testCommand)) {
+      errors.push(`conventions.testCommand is blank — write the command, or set it to null.`);
+    } else if (plan.conventions.testCommand) {
       const r = runCommand(plan.conventions.testCommand, appDir);
       commandResults.push(r);
       if (!r.ok) errors.push(`Test command failed (exit ${r.exitCode}): ${r.command}`);
@@ -251,6 +258,7 @@ export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResul
     }
     for (const t of doneTasks) {
       for (const cmd of t.verify.commands) {
+        if (runsNothing(cmd)) continue; // already an error above
         const r = runCommand(cmd, appDir);
         commandResults.push(r);
         if (!r.ok) errors.push(`${t.id} verify command failed (exit ${r.exitCode}): ${cmd}`);

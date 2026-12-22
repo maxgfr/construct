@@ -76,7 +76,9 @@ node scripts/construct.mjs check    --out ./readpile --semantic   # gate refuted
 node scripts/construct.mjs verify   --out ./readpile --app ./readpile-app --run-tests --strict
 ```
 
-Add `--merge` to also emit a single-file `SRD.md`. Run `--help` for the full
+Add `--merge` to also emit a single-file `SRD.md`. A re-render replaces what
+construct wrote and leaves every other file alone; `research` and the drills exit
+3 when a source or a named page could not be read. Run `--help` for the full
 surface, or see [`SKILL.md`](skills/construct/SKILL.md) for the agent playbook and
 [`DOCUMENTATION.md`](DOCUMENTATION.md) for internals.
 
@@ -97,7 +99,7 @@ VERIFY.md · VERIFY.todo.json · VERIFY.json (claim-support review, from `review
 
 `construct check` separates the two axes. The **structural gate** fails the build
 on an incomplete SRD (unresolved `🧠` decisions, an FR with no acceptance
-criteria, a dangling entity/interface/NFR reference, a missing required NFR category, a malformed
+criteria or with an empty one, a dangling entity/interface/NFR reference, a missing required NFR category, a malformed
 ADR). The **grounding coverage** is a report — it tells you how well-cited the
 SRD is so you can invest research where it matters, but it never fails the build
 by default. When you *do* want it enforced, `--min-grounding <0-100>` opts into

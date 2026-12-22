@@ -62,8 +62,8 @@ together** (or, better, in the brief + re-render). The gate additionally
 enforces the partition: every FR carries a `module` that resolves, every module
 has its rendered PRD, and `dependsOn` closes over declared ids. A module with
 zero FRs only warns. Prefer amending the brief and re-rendering over hand-
-editing the PRD tree — module ids drive folder names and the `prd/` tree is
-cleared on every render.
+editing the PRD tree — module ids drive folder names and every render replaces
+the generated `prd/` files.
 
 ## Levels
 

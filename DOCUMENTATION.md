@@ -97,7 +97,12 @@ machine-readable `design-tokens.json`; the traceability matrix gains
 component/screen columns. `srd.design` is absent at `light`/`--no-design`, so
 those outputs stay byte-identical.
 `templates.ts` turns each model slice into Markdown (pure, golden-testable);
-`render.ts` writes the tree + `SRD.json` + `BUILD-PLAN.json` (`src/plan.ts`:
+`render.ts` builds the whole tree in memory, then `src/rendered.ts` writes it.
+`.construct/rendered.json` records each path with the hash of what was written:
+a re-render deletes only recorded files nobody edited since, lists what it left
+in a generated folder as `kept`, and refuses to overwrite a file it did not write.
+A run rendered before that record existed is matched against the tree its own
+`SRD.json` renders to. The tree holds `SRD.json` + `BUILD-PLAN.json` (`src/plan.ts`:
 `derivePlan` builds the task DAG from the SRD; `mergePlan` preserves the
 building agent's progress across re-renders, keyed by feature title;
 `readyFrontier`, exposed by `status --out <run> --json`, computes which tasks are
@@ -109,7 +114,8 @@ Conventions: `> 🧠 **Decide:**` for open decisions; `[E#]` for grounded claims
 ### `check`  (`src/check.ts`)
 Two independent passes:
 - **Structural gate (hard, exit ≠ 0):** no leftover `🧠`/TODO; every FR has
-  acceptance criteria and resolving entity/interface/NFR references; required
+  acceptance criteria with a non-empty given/when/then, and resolving
+  entity/interface/NFR references; required
   NFR categories present for the level; ADRs well-formed; required files present.
   When a `design` block is present it also checks the design files exist, every
   component/screen/flow resolves to an FR, all token categories are present, the
@@ -118,7 +124,7 @@ Two independent passes:
 - **Grounding coverage (advisory):** per-section grounded fraction, dangling
   `[E#]`, uncited evidence, renderer-templated criteria nudges. Never changes
   the exit code — unless the caller opts into `--min-grounding <0-100>`, which
-  adds a third gate failing below the threshold.
+  adds a third gate failing below the threshold (compared unrounded).
 - **`--semantic` (opt-in):** folds the `VERIFY.json` claim-support verdicts (see
   `review`) into the gate, failing on a refuted/unsupported claim. Additive —
   plain `check` is byte-for-byte unchanged.
@@ -126,7 +132,9 @@ Two independent passes:
 ### `review`  (`src/review.ts`)
 The claim-support harness — coverage proves a claim *is cited*; review proves the
 citation *holds*. `runReview` pairs every grounded SRD claim with each cited
-`[E#]` snippet into a worklist (`VERIFY.todo.json` + `VERIFY.md`), capped at
+`[E#]` snippet, plus every other sentence of `SRD.json` that cites one (an ADR's
+consequences, a build-plan risk; named by its field, `ADR-0001.consequences`),
+into a worklist (`VERIFY.todo.json` + `VERIFY.md`), capped at
 `--max-review` (highest-score first). An agent adjudicates each pair
 (`supported | partial | refuted | unsupported`); `review --apply <verdicts.json>`
 (a bare array or `{ pairs: [...] }`) reduces them into `VERIFY.json` — a claim
