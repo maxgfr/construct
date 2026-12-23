@@ -50,7 +50,7 @@ requirements and decisions carry a citation that resolves.
   ADRs cite resolving evidence; only 2 of 7 NFRs do. That is the honest shape of
   a real run: the load-bearing decisions are grounded, and the security /
   reliability / cost targets are engineering judgement the dossier does not
-  cover. `references/grounding-coverage.md` argues for exactly this — chase
+  cover. `references/srd-authoring.md` argues for exactly this — chase
   grounding on the decisions a reader would challenge, not on a percentage.
 - **No app was built from it.** `BUILD-PLAN.json` is emitted and well-formed,
   but every task is `todo`; `construct verify` has nothing to referee yet.

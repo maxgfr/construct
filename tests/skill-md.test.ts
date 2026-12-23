@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
@@ -55,6 +55,15 @@ describe("SKILL.md is installable by the `skills` CLI", () => {
     const files = readdirSync(join(SKILL_DIR, "references")).filter((f) => f.endsWith(".md"));
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(raw.includes(`references/${f}`), `references/${f} exists but SKILL.md never mentions it`).toBe(true);
+  });
+
+  // SKILL.md is loaded whole on every run. It grew to 34 KB once; what only some
+  // runs need goes to a reference, and what `--help` prints stays there.
+  it("keeps SKILL.md and the references short", () => {
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(11_500);
+    for (const f of readdirSync(join(SKILL_DIR, "references"))) {
+      expect(statSync(join(SKILL_DIR, "references", f)).size, `references/${f}`).toBeLessThanOrEqual(6_000);
+    }
   });
 
   it("keeps version in lockstep across SKILL.md, package.json and src/types.ts", () => {

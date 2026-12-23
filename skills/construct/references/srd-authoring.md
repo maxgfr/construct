@@ -1,78 +1,33 @@
-# SRD authoring — turning the scaffold into a real SRD
+# Writing the SRD
 
-`construct render` produces a *complete but generic* SRD scaffold: one functional
-requirement per feature, templated acceptance criteria, the required NFRs, ADRs
-from the candidate stack, a competitive table, a build plan and a traceability
-matrix — with `[E#]` hooks auto-attached where evidence keyword-matched. Your job
-is to raise it from "structurally complete" to "actually good."
+`SRD.json` is what `check` reads and what the documents come from. Edit it, then `render --out <run> --from-srd`. Repeat the options you use (`--prd`, `--merge` for a single `SRD.md`).
 
-## The conventions
+**After your first edit, never run `render` without `--from-srd`**: it rebuilds `SRD.json` from the brief and your text is lost. To add a feature later, add the requirement to `functional` and its id to a milestone in `buildPlan[].frIds` (without one it goes to the first), and note it in the brief. If a full render is really needed, keep a copy of `SRD.json` and bring your text back. `--level` and `--no-design` have no effect with `--from-srd`.
 
-- **`🧠 Decide:`** — an open decision (from `brief.openQuestions` or a field left
-  blank). The **hard `check` fails** while any remain. Resolve each by making the
-  decision: fold it into an ADR, a requirement, or scope — then remove it from
-  the brief and re-render (or edit the rendered file and `SRD.json` together).
-- **`[E#]`** — an inline citation to a dossier evidence item. Append it to any
-  claim it grounds. Empty = ungrounded (the advisory coverage flags it).
+## What to write
 
-## Where to spend effort
+| In `SRD.json` | The scaffold gives | You write |
+|---|---|---|
+| `functional[].acceptance[]` | generic `given` / `when` / `then` | testable criteria, at least one failure case per must-have (acceptance-criteria.md). A generic one left at `complex` fails `check` |
+| `functional[].entities`, `.interfaces`, `.nfrs` | guesses | names and ids that exist elsewhere in the file; `check` fails on an unknown one |
+| `nonFunctional[].metric` | default figures nobody asked for | a target from the brief or the evidence |
+| `architecture.dataModel[]` | names guessed from the titles, with `id` and `createdAt` | the real entities and attributes |
+| `architecture.interfaces[]` | one per external system guessed, plus the main screen | operations, data and failure modes |
+| `architecture.adrs[]` | the stack, and hosting or data when the brief points to them | every decision that is costly to reverse, with a real alternative, what it costs, and `status` `proposed` or `accepted` |
+| `product.metrics`, `scope.assumptions` | placeholders | the number that would prove success; the real constraints and unknowns |
+| `competitive` | generic notes | what the evidence says, and the gap this product fills |
+| `design` | see design-system-authoring.md | |
+| `openQuestions` | copied from the brief | empty, once each decision is made and written in its place |
 
-1. **Acceptance criteria.** Replace the generic Given/When/Then with concrete,
-   *testable* behaviour, including failure paths. A criterion still carrying the
-   renderer's template phrasing **warns at `light` and hard-fails at `complex`**
-   — the level that certifies build-readiness cannot ship un-authored criteria.
-   Follow `references/acceptance-criteria.md` — worked bad→good rewrites and the
-   four-point checklist (observable outcome, bounded numbers, concrete actor,
-   no restated requirement).
-2. **Data model** (`architecture/DATA-MODEL.md`). The scaffold is *seeded by
-   inference* from the feature titles — entity names with minimal `id`/`createdAt`
-   attributes. **Verify, don't trust:** rename wrong entities, add the missing
-   ones, give each its real attributes, and keep `FR.entities` in sync so the
-   traceability matrix and the closure check stay meaningful.
-3. **Interfaces** (`architecture/INTERFACES.md`). Also seeded by inference (one
-   per detected external boundary + the primary UI surface). Verify each, define
-   its actual contract, and keep `FR.interfaces` in sync.
-4. **ADRs.** The scaffold gives a stack ADR (and, at `complex`, a data ADR).
-   Ground them with `[E#]` from `docs`/`oss`/`so`, and add any other *material*
-   decision (auth, hosting, sync model, build-vs-buy).
-5. **NFRs.** Tighten the metric for each to something measurable and
-   product-specific (per-category patterns and examples in
-   `references/acceptance-criteria.md`). Ground the load-bearing ones.
-6. **Competitive landscape.** Replace the generic notes with what the evidence
-   actually says — the differentiator, the gap you're filling.
+`light` has the core non-functional categories (performance, security, reliability) and one criterion per requirement. `complex` adds usability, observability and cost, a failure case per requirement and the design documents.
 
-## Keep the model and the tree in sync
+## Citations
 
-`SRD.json` is the source of truth the `check` reads for structure. **The
-recommended enrich loop is to edit `SRD.json` directly, then run
-`construct render --out <run> --from-srd`** — this re-emits the whole markdown
-tree from the edited manifest WITHOUT rebuilding it from the brief, so the
-human-facing `.md` and the gated manifest never drift. (Editing a rendered
-`.md` by hand instead means mirroring the change back into `SRD.json` yourself,
-or the next plain `render` overwrites it.) `--from-srd` normalises the JSON on
-its first pass (parse→stringify), so a second run is a byte-identical no-op; it
-honours `--merge` and `--prd` and preserves BUILD-PLAN progress. The structural
-gate verifies references close: every `FR.entities/interfaces/nfrs` must name
-something that exists.
+- `[E4]` points to item 4 of `evidence/EVIDENCE.md`. In `SRD.json` put `"E4"` in `functional[].rationaleEvidence`, `nonFunctional[].rationaleEvidence`, `architecture.adrs[].evidence`, or the `evidence` of a competitor or project. An `[E4]` written in the text counts too and is reviewed.
+- The scaffold attaches some by matching words. Read each one: remove it if the item does not support the claim.
+- Cite what a reader would challenge: the stack, build or buy, the differentiator, the figures. The rest may stay uncited.
+- `check` prints the share of requirements, targets and decisions with a citation, the evidence never used, and the dangling ids. A dangling id is a warning there and a failure with `--semantic`.
 
-**Modules mode.** When the brief declares `modules`, the full FR blocks live in
-`prd/<module>/PRD.md` and `requirements/FUNCTIONAL.md` is only the cross-module
-index — enrich acceptance criteria **in the module PRD and in `SRD.json`
-together** (or, better, in the brief + re-render). The gate additionally
-enforces the partition: every FR carries a `module` that resolves, every module
-has its rendered PRD, and `dependsOn` closes over declared ids. A module with
-zero FRs only warns. Prefer amending the brief and re-rendering over hand-
-editing the PRD tree — module ids drive folder names and every render replaces
-the generated `prd/` files.
+## Modules
 
-## Levels
-
-- `light` — lean: core NFRs, one ADR, one acceptance criterion per FR.
-- `complex` — full NFR set, a second ADR, a failure-path criterion per FR, the
-  full 5-way traceability matrix. Use it for anything you intend to build.
-
-Choose `complex` whenever a build is even *possible* — it emits the failure
-paths, the full NFR set and the traceability the build phase leans on. Reserve
-`light` for a throwaway/exploration document. Switching levels later means a
-re-render that **renumbers FR/NFR ids**: any tests already tagged with FR ids
-must be retagged (`verify` flags the stale tags).
+For a product with separate parts, declare `modules` in the brief and give every feature a `module`, **before the first render**. Each module gets `prd/<id>/PRD.md` with its full requirements, and `requirements/FUNCTIONAL.md` becomes an index. The ids are folder names. `check` fails if a requirement has no module or a dependency does not exist.

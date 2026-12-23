@@ -179,7 +179,7 @@ Each states the thing the gates cannot: **the rigor is yours**. A green
 
 ### Resources — the skill's own documentation
 
-`SKILL.md` and all 20 `references/*.md` are served under `skill://`, read off
+`SKILL.md` and all 13 `references/*.md` are served under `skill://`, read off
 disk at request time — so a documentation fix reaches every client without a
 rebuild.
 

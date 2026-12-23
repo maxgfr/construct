@@ -1,98 +1,56 @@
-# Interview playbook — eliciting the brief
+# The brief: `brief.json`
 
-The interview captures the product *intent* before any research. Run it as a
-conversation, **one question at a time**, and **recommend an answer** with each
-question (drawn from the idea and anything already said). Never dump a
-questionnaire. Stop early if the user says it's enough — a thinner brief just
-means more 🧠 callouts later.
+The interview fills this file; `research` and `render` read it. Ask one question at a time and recommend an answer. State what you infer ("I assume one developer and no budget") instead of asking it. If the user cannot decide, propose a default and record the hesitation as an open question. A thin brief is allowed: it only leaves more to decide later. `render` refuses a brief without an idea, or with neither a problem nor a goal.
 
-Write the answers into `brief.json` (start it with
-`construct init --idea "<one-liner>" --out <run>`). The fields map directly to
-the SRD.
+| Field | What goes in it |
+|---|---|
+| `product.name`, `.problem`, `.users[]`, `.valueProp` | who hurts today and why, one sentence; 1 to 3 user types; why this rather than what exists |
+| `goals[]` | outcomes with a number if possible ("re-find any article in seconds"), not features |
+| `nonGoals[]` | what is deliberately not built |
+| `featureWishlist[]` | `{title, priority: "must"\|"should"\|"could", notes, module?}`. The priority orders the build plan. `notes` with a verb and a limit gives better criteria. Titles must be unique: the build progress is keyed by title and `check` fails on a duplicate |
+| `modules[]` | optional: `{id, name, description?, dependsOn?}`, for a product with separate parts (see srd-authoring.md). Then every feature needs a `module` |
+| `constraints` | only `budget`, `timeline`, `team`, `compliance[]`; any other key is dropped with a warning |
+| `candidateTech[]` | technologies to evaluate. Research covers the first 3 (`--max-tech` changes it) |
+| `competitors[]`, `ossSeeds[]` | named alternatives; comparable open-source repositories (URL or `owner/repo`), at most 3 are read |
+| `nfrPriorities[]` | performance, security, privacy, accessibility and so on |
+| `design` | optional: `platforms[]`, `brandConstraints`, `referenceSystems[]`, `accessibilityTarget`, `tone` |
+| `openQuestions[]` | real decisions the user has not made. Each one blocks `check` until it is settled |
 
-## Scope gate — when NOT to run construct
+`[]` marks an array of strings. A bare string there becomes a one-element array, with a warning.
 
-Check the fit before question 1; a wrong fit wastes the whole loop.
+A user often gives a symptom or a feature first. "People lose track of articles" hides two problems, losing them while saving and losing them when searching; propose the sharper one. "Full-text search" is a feature; the goal is what it must achieve. "Everything is a must" gives a plan without an order: ask what the first release cannot do without.
 
-- **Existing codebase (brownfield).** construct specs *greenfield* products.
-  To document or evolve an existing repo, point the user at a repo-grounded
-  tool instead (e.g. `reconstruct`). Run construct only for a genuinely new
-  product, even one that will live next to existing code.
-- **Several products in one ask.** Scope to ONE: name the split, recommend
-  which to spec first, park the rest. One run = one product.
-- **No articulable idea.** `init` needs a one-liner. If the user can't state
-  the problem in a sentence, help them get to one first — run
-  `construct brainstorm` and diverge until a real shape emerges
-  (`references/brainstorm-playbook.md`). Don't start a run on "an AI thing".
-- **Wants to explore first.** Even with a one-liner, a user who wants to think
-  through options before committing should start with
-  `construct brainstorm` (divergent), then return here (convergent).
+## Example
 
-## Pruning the interview
-
-- Skip any question whose answer you can confidently infer from the idea or a
-  prior answer: state the inference ("I'll assume solo dev, no budget — veto
-  if wrong") and move on.
-- If one question stalls after ~3 attempts, propose a concrete default, record
-  the hesitation as an `openQuestions` entry, and move on — the 🧠 callout
-  forces the decision before the SRD can pass `check` anyway.
-
-## What to elicit (roughly in order)
-
-1. **Problem** → `product.problem`. What hurts today, for whom? One sentence.
-2. **Users** → `product.users`. Who are the 1–3 distinct user types?
-3. **Value proposition** → `product.valueProp`. Why this over the status quo?
-4. **Goals** → `goals`. Outcomes/metrics, *not* features ("re-find any article
-   in seconds", "1,000 installs in year one").
-5. **Features** → `featureWishlist`. Each `{title, priority: must|should|could,
-   notes}`. Push for must vs. should vs. could — it drives the build plan.
-   Keep titles unique across the wishlist: BUILD-PLAN progress is merged across
-   re-renders by feature title, so two identical titles would share one task.
-6. **Modules** → `modules` (optional — *modules mode*). When the product is
-   naturally modular (>~6 features, or the user names a modular target like
-   `src/modules/…`), propose a decomposition: each `{id, name, description?,
-   dependsOn?}`, and set `module: "<id>"` on **every** feature (the gate is
-   all-or-nothing). Ids are slugs and become `prd/<id>/` folder names — mirror
-   the intended code layout so a module's PRD maps 1:1 to its future folder.
-   Render then emits one PRD per module and tags BUILD-PLAN tasks with it.
-7. **Non-goals** → `nonGoals`. What you're explicitly *not* building.
-8. **Constraints** → `constraints` (budget, timeline, team, compliance).
-9. **Candidate technologies** → `candidateTech`. Stacks/services to evaluate;
-   the `tech` angle grounds these against docs + StackOverflow.
-10. **Competitors** → `competitors`. Named alternatives; seed the `market` angle.
-11. **OSS seeds** → `ossSeeds`. Known comparable repos to mine (optional; the
-    `oss` angle can also discover them).
-12. **NFR priorities** → `nfrPriorities` (performance, security, privacy, a11y…).
-13. **Design intent** → `design` (optional, all fields optional). Target
-    `platforms` (web/iOS/Android/desktop), `brandConstraints` (existing brand or
-    greenfield), `referenceSystems` to emulate (Material, shadcn…), an explicit
-    `accessibilityTarget` (e.g. RGAA 4.1 — otherwise derived from compliance /
-    nfrPriorities, default WCAG 2.2 AA) and a `tone`. Drives the `complex`
-    design system (`design/`). Skip it for a `light`/non-UI spec.
-14. **Open questions** → `openQuestions`. Genuine decisions the user hasn't made.
-    These render as `🧠 Decide:` callouts and **block the structural gate** until
-    resolved — so only put real, deferred decisions here.
-
-## Field types
-
-Several brief fields are **arrays of strings** — write them as JSON arrays, not
-prose:
-
-- `product.users`, `goals`, `nonGoals`, `candidateTech`, `competitors`,
-  `ossSeeds`, `nfrPriorities`, `openQuestions`,
-- `constraints.compliance`, `design.platforms`, `design.referenceSystems`.
-
-A bare string in one of these is **coerced** into a one-element array with a
-warning (so nothing is lost), but authoring the array directly is clearer:
-`"users": ["solo devs", "small teams"]`, not `"users": "solo devs and teams"`.
-
-`constraints` reads **only** `budget`, `timeline`, `team`, `compliance` — any
-other key (e.g. `constraints.deployment`) is dropped with a named warning. Fold
-a stray constraint into the nearest recognized field or into `openQuestions`.
-
-## Tips
-
-- Prefer multiple-choice or "A or B?" phrasing; it's easier to answer.
-- Reflect back what you heard before moving on.
-- It's fine to leave fields empty — `validateBrief` warns, and the renderer fills
-  generic scaffold the agent and user refine later.
+```json
+{
+  "schemaVersion": 1,
+  "idea": "a self-hosted read-it-later app with fast full-text search and tagging",
+  "product": {
+    "name": "Readpile",
+    "problem": "People save articles to read later but never find them again; hosted services lock data in and die.",
+    "users": ["self-hosting individuals", "small teams sharing a knowledge base"],
+    "valueProp": "Own your reading queue: a private, fast, searchable archive of everything you save."
+  },
+  "goals": ["A user can save and reliably re-find any article within seconds"],
+  "nonGoals": ["A hosted multi-tenant SaaS offering"],
+  "constraints": {
+    "budget": "side project, near-zero infrastructure budget",
+    "timeline": "MVP in 8 weeks",
+    "team": "one full-stack developer",
+    "compliance": ["GDPR (self-hosted, user owns data)"]
+  },
+  "candidateTech": ["PostgreSQL", "Meilisearch", "Next.js"],
+  "competitors": ["Pocket", "Instapaper"],
+  "ossSeeds": ["https://github.com/wallabag/wallabag"],
+  "featureWishlist": [
+    {
+      "title": "Save an article from a URL or browser extension",
+      "priority": "must",
+      "notes": "Store the readable content offline, so that the saved copy renders when the original site is gone."
+    }
+  ],
+  "nfrPriorities": ["performance", "privacy", "reliability"],
+  "openQuestions": []
+}
+```
