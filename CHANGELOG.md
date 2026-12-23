@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+# [3.23.0](https://github.com/maxgfr/construct/compare/v3.22.33...v3.23.0) (2026-12-23)
+
+
+### Features
+
+* search GitHub's repositories when every web engine refuses ([b408d93](https://github.com/maxgfr/construct/commit/b408d93769e01ebbe58bbb595e5aa41b0ad63baf))
+
 ## [3.22.33](https://github.com/maxgfr/construct/compare/v3.22.32...v3.22.33) (2026-12-23)
 
 
