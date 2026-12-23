@@ -46,7 +46,7 @@ dossier (`dossier.ts`) to `<run>/evidence/`.
 
 | Angle | Module | Emits | Reuses |
 |-------|--------|-------|--------|
-| market | `market.ts` | `market` | `web.ts` (SearXNG/DDG/Mojeek/host web search), `fetch.ts` |
+| market | `market.ts` | `market` | `web.ts` (SearXNG/DDG/Mojeek/GitHub repositories/host web search), `fetch.ts` |
 | oss | `oss.ts` | `oss`, `issue`, `pr` | `clone.ts`, `walk.ts`, `providers/*`, `fetch.ts` |
 | tech | `tech.ts` | `docs`, `so` | `web.ts`, `stackoverflow.ts`, `fetch.ts` |
 | semantic | `semantic.ts` | (rescoring) | Ollama embeddings + in-process cosine |

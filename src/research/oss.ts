@@ -98,8 +98,9 @@ export async function ossAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   let seeds = [...new Set(ctx.brief.ossSeeds.map(normalizeSeed).filter((x): x is string => !!x))];
 
   if (seeds.length === 0) {
-    const q = `${ctx.query || ctx.brief.idea} open source github`;
-    const d = await discover(q, ctx.webEngine, ctx.perSource);
+    const subject = ctx.query || ctx.brief.idea;
+    const q = `${subject} open source github`;
+    const d = await discover(q, ctx.webEngine, ctx.perSource, subject);
     notes.push(`OSS discovery via ${d.via} for "${q}".`, ...d.notes);
     unavailable.push(...d.unavailable);
     seeds = [...new Set(d.urls.map(canonicalRepoUrl).filter((x): x is string => !!x))];

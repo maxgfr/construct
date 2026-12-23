@@ -30,7 +30,7 @@ research --out <run> --angles market,oss,tech --url <u,…> --docs-url <d,…>  
 
 Exit 3, `not searched:` on stderr, **Incomplete** at the top of `EVIDENCE.md`: an engine refused, an API was limited, a page could not be read. When nothing answered, the previous dossier stays. This says nothing about the subject: do not write "no competitor".
 
-- The public engines (DuckDuckGo, then Mojeek) often refuse automated clients. Search with your own web search tool and pin the pages. `--web-engine host` skips the public engines at once.
+- The public engines (DuckDuckGo, then Mojeek) often refuse automated clients. The market and oss angles then take repositories from GitHub's keyless search (ten requests a minute): open-source projects only, so commercial competitors are still missing. Search with your own web search tool and pin the pages. `--web-engine host` skips the public engines at once.
 - An excerpt that is only a menu or a cookie banner: the page probably needs a browser. Pin another page on the subject, or propose the Firecrawl stack.
 - Vague `candidateTech` or `competitors` give vague queries: make them precise.
 - Still nothing: write an assumption. Never invent an `[E#]`.

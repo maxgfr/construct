@@ -5,6 +5,7 @@ import { getUnlessOffline, cachedFetchAndExtract, excerptsFromText } from "./fet
 import { isOffline, OFFLINE_NOTE } from "./cache.js";
 import { firecrawlBase, resetFirecrawlProbe, searchViaFirecrawl } from "./firecrawl.js";
 import { pool } from "./pool.js";
+import { resetRepositorySearch, searchRepositories } from "../providers/github.js";
 
 const SEARXNG_BASE = process.env.CONSTRUCT_SEARXNG || "http://localhost:8888";
 
@@ -56,6 +57,7 @@ export function resetDiscoveryProbes(): void {
   searxngDown = false;
   firecrawlDown = false;
   refused.clear();
+  resetRepositorySearch();
   resetFirecrawlProbe();
 }
 
@@ -73,7 +75,11 @@ export interface Discovery {
 // returns no URLs and signals the agent to use its built-in web search and feed
 // URLs back via `construct research --url` (the drill commands only print —
 // `research --url` is what pins the pages into the dossier).
-export async function discover(query: string, engine: WebEngine, n: number): Promise<Discovery> {
+//
+// `repos` is for the angles a repository can answer: when every engine of `auto`
+// refused, that subject is asked of GitHub's own keyless search. The engines stay
+// in `unavailable`, because the web still was not searched.
+export async function discover(query: string, engine: WebEngine, n: number, repos?: string): Promise<Discovery> {
   const notes: string[] = [];
   const unavailable: string[] = [];
   const down = (why: string): void => {
@@ -147,6 +153,16 @@ export async function discover(query: string, engine: WebEngine, n: number): Pro
       refused.set(e, { why, until: Date.now() + REFUSAL_TTL_MS });
     }
   }
+  let found: string[] = [];
+  if (engine === "auto" && repos && unavailable.length) {
+    const g = await searchRepositories(repos, n);
+    found = g.urls;
+    notes.push(
+      found.length
+        ? "The web engines refused, so GitHub's repository search was used instead: these are open-source projects only, not the market."
+        : (g.error ?? "GitHub's repository search, used instead of the web engines that refused, returned no results."),
+    );
+  }
   if (engine === "host" || engine === "auto") {
     notes.push(
       (unavailable.length ? "The web was NOT searched: no keyless engine answered. " : "No keyless engine returned results. ") +
@@ -155,7 +171,7 @@ export async function discover(query: string, engine: WebEngine, n: number): Pro
         "(the `web` drill only prints — `research --url` is what persists them to the dossier).",
     );
   }
-  return { urls: [], via: "none", notes, unavailable };
+  return { urls: found, via: found.length ? "github" : "none", notes, unavailable };
 }
 
 // Fetch a set of URLs and turn each into grounded evidence of the given source

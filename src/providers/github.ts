@@ -2,6 +2,7 @@ import type { RepoRef } from "../types.js";
 import { shAsync, have, rankedKeywords } from "../util.js";
 import { getUnlessOffline } from "../research/fetch.js";
 import { isOffline, OFFLINE_NOTE } from "../research/cache.js";
+import { DDG_TIMEOUT_MS } from "../config.js";
 import type { Provider, RawItem, IssueKind } from "./registry.js";
 
 // Map the GitHub search/issues payload into RawItems. Exported for testing the
@@ -101,6 +102,44 @@ async function query(ref: RepoRef, terms: string[], kind: IssueKind, perSource: 
   } catch {
     return { items: [], error: `GitHub ${kind} search returned an unparseable response.` };
   }
+}
+
+// Anonymous repository search allows ten requests a minute. Once GitHub says the
+// allowance is used up, wait as long as it asks instead of insisting.
+const SEARCH_WINDOW_MS = 60_000;
+let limitedUntil = 0;
+const limited = (): string =>
+  `GitHub repository search: the limit for anonymous requests is reached, retry in ${Math.ceil((limitedUntil - Date.now()) / 1000)} s.`;
+
+export function resetRepositorySearch(): void {
+  limitedUntil = 0;
+}
+
+/**
+ * Public repositories about a subject, by GitHub's keyless search.
+ *
+ * GitHub ANDs the words of a query, so the most specific three are tried first,
+ * then two, then one: three requests at most.
+ */
+export async function searchRepositories(subject: string, n: number): Promise<{ urls: string[]; error?: string }> {
+  const ranked = rankedKeywords(subject);
+  for (const terms of uniqueAttempts([ranked.slice(0, 3), ranked.slice(0, 2), ranked.slice(0, 1)])) {
+    if (limitedUntil > Date.now()) return { urls: [], error: limited() };
+    const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(terms.join(" "))}&per_page=${n}`;
+    const r = await getUnlessOffline(url, { accept: "application/vnd.github+json", timeoutMs: DDG_TIMEOUT_MS, retries: 0 });
+    if (r.rateLimited) {
+      limitedUntil = Date.now() + (r.retryAfterMs ?? SEARCH_WINDOW_MS);
+      return { urls: [], error: limited() };
+    }
+    if (!r.ok) return { urls: [], error: `GitHub repository search unavailable (status ${r.status}).` };
+    try {
+      const found = (JSON.parse(r.body).items ?? []).map((it: any) => it?.html_url).filter((u: unknown) => typeof u === "string");
+      if (found.length) return { urls: found.slice(0, n) };
+    } catch {
+      return { urls: [], error: "GitHub repository search returned an unparseable response." };
+    }
+  }
+  return { urls: [] };
 }
 
 // GitHub provider. Covers github.com and GitHub Enterprise hosts. GitHub

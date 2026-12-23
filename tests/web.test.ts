@@ -397,6 +397,35 @@ describe("an outage is not an empty web", () => {
     expect(await discover("uptime monitor", "auto", 5)).toMatchObject({ via: "mojeek", urls: ["https://found.example/x"], unavailable: [] });
   });
 
+  // Every web engine refuses; GitHub's search answers `github`.
+  const blocked = (github: (q: string) => ReturnType<typeof res>) =>
+    vi.fn(async (url: string) => {
+      const u = new URL(String(url));
+      if (u.host === "api.github.com") return github(u.searchParams.get("q")!);
+      return res(CHALLENGE, { status: 202 });
+    });
+  const github = (mock: ReturnType<typeof blocked>) => mock.mock.calls.filter(([u]) => String(u).includes("api.github.com")).length;
+
+  it("takes repositories from GitHub when every web engine refused, and still says the web was not searched", async () => {
+    const mock = blocked((q) => res(JSON.stringify({ items: q.split(" ").length > 2 ? [] : [{ html_url: "https://github.com/a/uptime" }] })));
+    vi.stubGlobal("fetch", mock);
+    const d = await discover("uptime monitor webhook alternatives", "auto", 5, "uptime monitor webhook");
+    expect(d).toMatchObject({ urls: ["https://github.com/a/uptime"], via: "github" });
+    expect(d.unavailable).toHaveLength(3);
+    expect(d.notes.join(" ")).toMatch(/open-source projects only/);
+    expect(d.notes.join(" ")).toMatch(/NOT searched/);
+    expect(github(mock)).toBe(2); // three words found nothing, two did
+  });
+
+  it("stops asking GitHub once its anonymous limit is reached", async () => {
+    const mock = blocked(() => res("", { ok: false, status: 429 }));
+    vi.stubGlobal("fetch", mock);
+    const d = await discover("uptime monitor", "auto", 5, "uptime monitor webhook");
+    expect(d.notes.join(" ")).toMatch(/limit for anonymous requests/);
+    await discover("something else", "auto", 5, "status page");
+    expect(github(mock)).toBe(1);
+  });
+
   it("still reports a genuinely empty result page as empty", async () => {
     vi.stubGlobal(
       "fetch",

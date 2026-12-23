@@ -24,6 +24,7 @@ by Conventional Commits.
 1. **Interview** the user about the product (one question at a time) → `brief.json`.
 2. **Research** the idea across keyless angles → an evidence dossier with `[E#]` ids:
    - **market** — competitors & positioning (SearXNG → DuckDuckGo → Mojeek → your agent's built-in web search;
+     when the engines refuse, GitHub's keyless repository search gives open-source projects;
      pages cleaned through a local Firecrawl when its stack is up),
    - **oss** — comparable open-source projects + their issues/PRs (GitHub/GitLab),
    - **tech** — candidate-technology docs + StackOverflow pitfalls,

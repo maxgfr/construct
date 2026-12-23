@@ -2,8 +2,8 @@ import type { RawItem, ResearchContext, SourceResult } from "../types.js";
 import { discover, webFetchUrls } from "./web.js";
 
 // The `market` angle: discover competitor / market pages on the open web
-// (keyless: SearXNG → DuckDuckGo → host web-search hint) and ground excerpts from
-// them. This is how the SRD's positioning and competitive landscape rest on
+// (keyless: SearXNG → DuckDuckGo → Mojeek → GitHub repositories → host web-search
+// hint) and ground excerpts from them. This is how the SRD's positioning and competitive landscape rest on
 // real signal rather than the model's memory.
 export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]> {
   const b = ctx.brief;
@@ -42,7 +42,7 @@ export async function marketAngle(ctx: ResearchContext): Promise<SourceResult[]>
   // Fill the remaining per-source budget from open-web discovery.
   const budget = ctx.perSource - items.length;
   if (budget > 0) {
-    const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query, ctx.webEngine, budget);
+    const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query, ctx.webEngine, budget, ctx.query || b.idea);
     unavailable.push(...down);
     if (urls.length === 0) {
       notes.push(`Market discovery via ${via}.`, ...discoveryNotes);

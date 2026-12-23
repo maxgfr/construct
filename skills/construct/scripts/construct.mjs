@@ -16632,6 +16632,144 @@ async function pool(items, limit, fn) {
   return results;
 }
 
+// src/providers/github.ts
+function toItems(raw, kind) {
+  return (raw ?? []).filter((it) => it && typeof it === "object").map((it) => {
+    const body2 = String(it.body ?? "").replace(/\r/g, "").trim().slice(0, 1200);
+    const labels = (it.labels ?? []).map((l) => typeof l === "string" ? l : l.name).filter(Boolean).join(", ");
+    const state = it.draft ? "draft" : it.state;
+    return {
+      source: kind,
+      title: `#${it.number} ${it.title} [${state}]`,
+      ref: `${kind}#${it.number}`,
+      location: it.html_url,
+      score: Number(it.score ?? 0),
+      snippet: `state: ${state}` + (labels ? ` \xB7 labels: ${labels}` : "") + ` \xB7 comments: ${it.comments ?? 0} \xB7 updated: ${it.updated_at ?? "?"}
+
+` + (body2 || "(no description)"),
+      url: it.html_url,
+      meta: { number: it.number, state, isPR: !!it.pull_request }
+    };
+  });
+}
+function ghUsable2(host) {
+  return have("gh") && /(^|\.)github\.com$/i.test(host);
+}
+async function query(ref2, terms, kind, perSource) {
+  const q = `repo:${ref2.owner}/${ref2.repo} type:${kind} ${terms.join(" ")}`.trim();
+  if (ghUsable2(ref2.host)) {
+    const res = await shAsync("gh", [
+      "api",
+      "-X",
+      "GET",
+      "search/issues",
+      "-f",
+      `q=${q}`,
+      "-f",
+      `per_page=${perSource}`,
+      "-f",
+      "sort=updated",
+      "-f",
+      "order=desc"
+    ]);
+    if (res.ok) {
+      try {
+        return { items: toItems(JSON.parse(res.stdout).items, kind) };
+      } catch {
+      }
+    }
+  }
+  const url = `${apiBase(ref2.host)}/search/issues?q=${encodeURIComponent(q)}&per_page=${perSource}&sort=updated&order=desc`;
+  const r = await getUnlessOffline(url, { accept: "application/vnd.github+json" });
+  if (!r.ok) {
+    const hint = r.status === 422 ? `query rejected (422) for repo:${ref2.owner}/${ref2.repo} \u2014 the repo may be moved/renamed/private, or the query had no valid terms` : `status ${r.status}; run \`gh auth login\` for higher-rate access`;
+    return { items: [], error: `GitHub ${kind} search unavailable (${hint}).` };
+  }
+  try {
+    return { items: toItems(JSON.parse(r.body).items, kind) };
+  } catch {
+    return { items: [], error: `GitHub ${kind} search returned an unparseable response.` };
+  }
+}
+var SEARCH_WINDOW_MS = 6e4;
+var limitedUntil = 0;
+var limited2 = () => `GitHub repository search: the limit for anonymous requests is reached, retry in ${Math.ceil((limitedUntil - Date.now()) / 1e3)} s.`;
+async function searchRepositories(subject, n) {
+  const ranked = rankedKeywords(subject);
+  for (const terms of uniqueAttempts([ranked.slice(0, 3), ranked.slice(0, 2), ranked.slice(0, 1)])) {
+    if (limitedUntil > Date.now()) return { urls: [], error: limited2() };
+    const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(terms.join(" "))}&per_page=${n}`;
+    const r = await getUnlessOffline(url, { accept: "application/vnd.github+json", timeoutMs: DDG_TIMEOUT_MS, retries: 0 });
+    if (r.rateLimited) {
+      limitedUntil = Date.now() + (r.retryAfterMs ?? SEARCH_WINDOW_MS);
+      return { urls: [], error: limited2() };
+    }
+    if (!r.ok) return { urls: [], error: `GitHub repository search unavailable (status ${r.status}).` };
+    try {
+      const found = (JSON.parse(r.body).items ?? []).map((it) => it?.html_url).filter((u) => typeof u === "string");
+      if (found.length) return { urls: found.slice(0, n) };
+    } catch {
+      return { urls: [], error: "GitHub repository search returned an unparseable response." };
+    }
+  }
+  return { urls: [] };
+}
+var github = {
+  name: "github",
+  matches: (host) => /(^|\.)github\.com$/i.test(host) || /github/i.test(host),
+  async search(ref0, question, kind, perSource) {
+    if (!ref0.owner || !ref0.repo) {
+      return { items: [], notes: ["No owner/repo resolved; cannot query GitHub issues/PRs."] };
+    }
+    if (isOffline()) {
+      const why = `GitHub ${kind} search ${OFFLINE_NOTE}.`;
+      return { items: [], notes: [why], unavailable: [why] };
+    }
+    const canon = await canonicalRepoRef(ref0);
+    const ref2 = { ...ref0, owner: canon.owner, repo: canon.repo };
+    const ranked = rankedKeywords(question);
+    if (ranked.length === 0) return { items: [], notes: [`No keywords to search ${kind}s.`] };
+    let lastError;
+    for (const terms of uniqueAttempts([ranked.slice(0, 3), ranked.slice(0, 2)])) {
+      const { items, error } = await query(ref2, terms, kind, perSource * 2);
+      if (error) lastError = error;
+      if (items.length) return { items: rerank(items, ranked).slice(0, perSource), ...degraded(lastError) };
+    }
+    const seen = /* @__PURE__ */ new Map();
+    for (const t of ranked.slice(0, 4)) {
+      const { items, error } = await query(ref2, [t], kind, perSource * 2);
+      if (error) lastError = error;
+      for (const it of items) if (!seen.has(it.ref)) seen.set(it.ref, it);
+    }
+    const merged = rerank([...seen.values()], ranked).slice(0, perSource);
+    if (merged.length || lastError) return { items: merged, ...degraded(lastError) };
+    return { items: [], notes: [`No ${kind}s matched the question.`] };
+  }
+};
+var degraded = (error) => error ? { notes: [error], unavailable: [error] } : { notes: [] };
+function rerank(items, ranked) {
+  const terms = ranked.map((t) => t.toLowerCase());
+  const coverage = (it) => {
+    const hay = `${it.title} ${it.snippet}`.toLowerCase();
+    let c2 = 0;
+    for (const t of terms) if (hay.includes(t)) c2++;
+    return c2;
+  };
+  return items.map((it) => ({ it, c: coverage(it), s: it.score })).sort((a, b) => b.c - a.c || b.s - a.s).map((x) => x.it);
+}
+function uniqueAttempts(lists) {
+  const seen = /* @__PURE__ */ new Set();
+  const out2 = [];
+  for (const l of lists) {
+    const key = l.join("\0");
+    if (l.length && !seen.has(key)) {
+      seen.add(key);
+      out2.push(l);
+    }
+  }
+  return out2;
+}
+
 // src/research/web.ts
 var SEARXNG_BASE = process.env.CONSTRUCT_SEARXNG || "http://localhost:8888";
 var searxngThrottled = [];
@@ -16653,7 +16791,7 @@ var searxngDown = false;
 var firecrawlDown = false;
 var REFUSAL_TTL_MS = 5 * 6e4;
 var refused = /* @__PURE__ */ new Map();
-async function discover(query2, engine, n) {
+async function discover(query2, engine, n, repos) {
   const notes = [];
   const unavailable = [];
   const down = (why) => {
@@ -16710,12 +16848,20 @@ async function discover(query2, engine, n) {
       refused.set(e, { why, until: Date.now() + REFUSAL_TTL_MS });
     }
   }
+  let found = [];
+  if (engine === "auto" && repos && unavailable.length) {
+    const g = await searchRepositories(repos, n);
+    found = g.urls;
+    notes.push(
+      found.length ? "The web engines refused, so GitHub's repository search was used instead: these are open-source projects only, not the market." : g.error ?? "GitHub's repository search, used instead of the web engines that refused, returned no results."
+    );
+  }
   if (engine === "host" || engine === "auto") {
     notes.push(
       (unavailable.length ? "The web was NOT searched: no keyless engine answered. " : "No keyless engine returned results. ") + "Use the agent's built-in web search to find URLs, then ground them with `construct research --out <run> --url <url,...>` (the `web` drill only prints \u2014 `research --url` is what persists them to the dossier)."
     );
   }
-  return { urls: [], via: "none", notes, unavailable };
+  return { urls: found, via: found.length ? "github" : "none", notes, unavailable };
 }
 async function webFetchUrls(urls, question, perSource, source2 = "market", fetchAll = false, concurrency = FETCH_CONCURRENCY) {
   const items = [];
@@ -16782,7 +16928,7 @@ async function marketAngle(ctx) {
   }
   const budget = ctx.perSource - items.length;
   if (budget > 0) {
-    const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query2, ctx.webEngine, budget);
+    const { urls, via, notes: discoveryNotes, unavailable: down } = await discover(query2, ctx.webEngine, budget, ctx.query || b.idea);
     unavailable.push(...down);
     if (urls.length === 0) {
       notes.push(`Market discovery via ${via}.`, ...discoveryNotes);
@@ -46833,121 +46979,6 @@ function walk2(root, opts = {}) {
   return walk(root, opts).files;
 }
 
-// src/providers/github.ts
-function toItems(raw, kind) {
-  return (raw ?? []).filter((it) => it && typeof it === "object").map((it) => {
-    const body2 = String(it.body ?? "").replace(/\r/g, "").trim().slice(0, 1200);
-    const labels = (it.labels ?? []).map((l) => typeof l === "string" ? l : l.name).filter(Boolean).join(", ");
-    const state = it.draft ? "draft" : it.state;
-    return {
-      source: kind,
-      title: `#${it.number} ${it.title} [${state}]`,
-      ref: `${kind}#${it.number}`,
-      location: it.html_url,
-      score: Number(it.score ?? 0),
-      snippet: `state: ${state}` + (labels ? ` \xB7 labels: ${labels}` : "") + ` \xB7 comments: ${it.comments ?? 0} \xB7 updated: ${it.updated_at ?? "?"}
-
-` + (body2 || "(no description)"),
-      url: it.html_url,
-      meta: { number: it.number, state, isPR: !!it.pull_request }
-    };
-  });
-}
-function ghUsable2(host) {
-  return have("gh") && /(^|\.)github\.com$/i.test(host);
-}
-async function query(ref2, terms, kind, perSource) {
-  const q = `repo:${ref2.owner}/${ref2.repo} type:${kind} ${terms.join(" ")}`.trim();
-  if (ghUsable2(ref2.host)) {
-    const res = await shAsync("gh", [
-      "api",
-      "-X",
-      "GET",
-      "search/issues",
-      "-f",
-      `q=${q}`,
-      "-f",
-      `per_page=${perSource}`,
-      "-f",
-      "sort=updated",
-      "-f",
-      "order=desc"
-    ]);
-    if (res.ok) {
-      try {
-        return { items: toItems(JSON.parse(res.stdout).items, kind) };
-      } catch {
-      }
-    }
-  }
-  const url = `${apiBase(ref2.host)}/search/issues?q=${encodeURIComponent(q)}&per_page=${perSource}&sort=updated&order=desc`;
-  const r = await getUnlessOffline(url, { accept: "application/vnd.github+json" });
-  if (!r.ok) {
-    const hint = r.status === 422 ? `query rejected (422) for repo:${ref2.owner}/${ref2.repo} \u2014 the repo may be moved/renamed/private, or the query had no valid terms` : `status ${r.status}; run \`gh auth login\` for higher-rate access`;
-    return { items: [], error: `GitHub ${kind} search unavailable (${hint}).` };
-  }
-  try {
-    return { items: toItems(JSON.parse(r.body).items, kind) };
-  } catch {
-    return { items: [], error: `GitHub ${kind} search returned an unparseable response.` };
-  }
-}
-var github = {
-  name: "github",
-  matches: (host) => /(^|\.)github\.com$/i.test(host) || /github/i.test(host),
-  async search(ref0, question, kind, perSource) {
-    if (!ref0.owner || !ref0.repo) {
-      return { items: [], notes: ["No owner/repo resolved; cannot query GitHub issues/PRs."] };
-    }
-    if (isOffline()) {
-      const why = `GitHub ${kind} search ${OFFLINE_NOTE}.`;
-      return { items: [], notes: [why], unavailable: [why] };
-    }
-    const canon = await canonicalRepoRef(ref0);
-    const ref2 = { ...ref0, owner: canon.owner, repo: canon.repo };
-    const ranked = rankedKeywords(question);
-    if (ranked.length === 0) return { items: [], notes: [`No keywords to search ${kind}s.`] };
-    let lastError;
-    for (const terms of uniqueAttempts([ranked.slice(0, 3), ranked.slice(0, 2)])) {
-      const { items, error } = await query(ref2, terms, kind, perSource * 2);
-      if (error) lastError = error;
-      if (items.length) return { items: rerank(items, ranked).slice(0, perSource), ...degraded(lastError) };
-    }
-    const seen = /* @__PURE__ */ new Map();
-    for (const t of ranked.slice(0, 4)) {
-      const { items, error } = await query(ref2, [t], kind, perSource * 2);
-      if (error) lastError = error;
-      for (const it of items) if (!seen.has(it.ref)) seen.set(it.ref, it);
-    }
-    const merged = rerank([...seen.values()], ranked).slice(0, perSource);
-    if (merged.length || lastError) return { items: merged, ...degraded(lastError) };
-    return { items: [], notes: [`No ${kind}s matched the question.`] };
-  }
-};
-var degraded = (error) => error ? { notes: [error], unavailable: [error] } : { notes: [] };
-function rerank(items, ranked) {
-  const terms = ranked.map((t) => t.toLowerCase());
-  const coverage = (it) => {
-    const hay = `${it.title} ${it.snippet}`.toLowerCase();
-    let c2 = 0;
-    for (const t of terms) if (hay.includes(t)) c2++;
-    return c2;
-  };
-  return items.map((it) => ({ it, c: coverage(it), s: it.score })).sort((a, b) => b.c - a.c || b.s - a.s).map((x) => x.it);
-}
-function uniqueAttempts(lists) {
-  const seen = /* @__PURE__ */ new Set();
-  const out2 = [];
-  for (const l of lists) {
-    const key = l.join("\0");
-    if (l.length && !seen.has(key)) {
-      seen.add(key);
-      out2.push(l);
-    }
-  }
-  return out2;
-}
-
 // src/providers/gitlab.ts
 var gitlab = {
   name: "gitlab",
@@ -47074,8 +47105,9 @@ async function ossAngle(ctx) {
   const unavailable = [];
   let seeds = [...new Set(ctx.brief.ossSeeds.map(normalizeSeed).filter((x) => !!x))];
   if (seeds.length === 0) {
-    const q2 = `${ctx.query || ctx.brief.idea} open source github`;
-    const d = await discover(q2, ctx.webEngine, ctx.perSource);
+    const subject = ctx.query || ctx.brief.idea;
+    const q2 = `${subject} open source github`;
+    const d = await discover(q2, ctx.webEngine, ctx.perSource, subject);
     notes.push(`OSS discovery via ${d.via} for "${q2}".`, ...d.notes);
     unavailable.push(...d.unavailable);
     seeds = [...new Set(d.urls.map(canonicalRepoUrl).filter((x) => !!x))];
