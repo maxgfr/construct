@@ -48599,7 +48599,7 @@ function loadPlan(runDir) {
 
 // src/rendered.ts
 import { createHash as createHash8 } from "crypto";
-import { existsSync as existsSync19, lstatSync as lstatSync7, mkdirSync as mkdirSync14, readFileSync as readFileSync26, readdirSync as readdirSync11, realpathSync as realpathSync9, rmdirSync as rmdirSync3, unlinkSync as unlinkSync3 } from "fs";
+import { existsSync as existsSync19, lstatSync as lstatSync7, mkdirSync as mkdirSync14, readFileSync as readFileSync26, readdirSync as readdirSync11, realpathSync as realpathSync9, rmdirSync as rmdirSync3, statSync as statSync14, unlinkSync as unlinkSync3 } from "fs";
 import { dirname as dirname10, join as join38, posix as posix9, sep as sep10 } from "path";
 var RECORD = ".construct/rendered.json";
 var VARIABLE = ["architecture/decisions", "design", "prd", "requirements/prd", "SRD.md"];
@@ -48623,6 +48623,11 @@ function inside(out2, rel2) {
   const real = realpathSync9(dir);
   return real === root || real.startsWith(root + sep10);
 }
+function writable(out2, rel2) {
+  let dir = dirname10(join38(out2, rel2));
+  while (!existsSync19(dir)) dir = dirname10(dir);
+  return statSync14(dir).isDirectory() && !lstatSync7(join38(out2, rel2), { throwIfNoEntry: false })?.isDirectory();
+}
 var isFile = (path) => lstatSync7(path, { throwIfNoEntry: false })?.isFile() ?? false;
 function filesUnder(out2, rel2) {
   const abs = join38(out2, rel2);
@@ -48637,6 +48642,11 @@ function writeTree(out2, tree, earlier) {
   const outside = [...tree.keys()].filter((rel2) => !inside(out2, rel2));
   if (outside.length)
     throw new Error(`${outside.join(", ")} would be written outside ${out2} (a symbolic link, or an id with a path in it) \u2014 nothing was written.`);
+  const blocked = [...tree.keys()].filter((rel2) => !writable(out2, rel2));
+  if (blocked.length)
+    throw new Error(
+      `${blocked.join(", ")} cannot be written in ${out2}: a file stands where a folder is needed, or a folder where the file goes \u2014 nothing was written.`
+    );
   const foreign = [...tree].filter(([rel2, content]) => {
     const abs = join38(out2, rel2);
     if (!existsSync19(abs) || recorded?.has(rel2) || !recorded && earlier) return false;
@@ -48774,7 +48784,7 @@ function emitSRD(srd, opts) {
 }
 
 // src/check.ts
-import { existsSync as existsSync23, readFileSync as readFileSync29, readdirSync as readdirSync12, statSync as statSync14 } from "fs";
+import { existsSync as existsSync23, readFileSync as readFileSync29, readdirSync as readdirSync12, statSync as statSync15 } from "fs";
 import { join as join41, relative as relative11, sep as sep11 } from "path";
 
 // src/review.ts
@@ -49308,7 +49318,7 @@ function mdFiles(runDir) {
       const abs = join41(dir, name2);
       let st;
       try {
-        st = statSync14(abs);
+        st = statSync15(abs);
       } catch {
         continue;
       }
@@ -50562,7 +50572,7 @@ function emitOrchestration(runDir, engineAbs, opts = {}) {
 }
 
 // src/mcp/handlers.ts
-import { existsSync as existsSync27, readFileSync as readFileSync34, realpathSync as realpathSync10, statSync as statSync15 } from "fs";
+import { existsSync as existsSync27, readFileSync as readFileSync34, realpathSync as realpathSync10, statSync as statSync16 } from "fs";
 import { isAbsolute as isAbsolute12, join as join47, resolve as resolve15, sep as sep12 } from "path";
 var MAX_READ_LINES = 2e3;
 var MAX_READ_BYTES = 8 * 1024 * 1024;
@@ -50858,7 +50868,7 @@ function handleRead(args2, run2) {
   if (real !== root && !real.startsWith(root + sep12)) {
     throw new ToolError(`path is outside the run: ${raw}. Use your own file tool for anything else.`);
   }
-  const st = statSync15(real);
+  const st = statSync16(real);
   if (!st.isFile()) throw new ToolError(`not a file: ${raw}`);
   if (st.size > MAX_READ_BYTES) throw new ToolError(`file is too large to read (${st.size} bytes): ${raw}`);
   const lines = readFileSync34(real, "utf8").split("\n");

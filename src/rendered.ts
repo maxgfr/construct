@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join, posix, sep } from "node:path";
 import { writeFileAtomic } from "./engine.js";
 
@@ -43,6 +43,13 @@ function inside(out: string, rel: string): boolean {
   return real === root || real.startsWith(root + sep);
 }
 
+/** Whether a file can be put at `rel`: no folder sits there, and nothing but folders leads to it. */
+function writable(out: string, rel: string): boolean {
+  let dir = dirname(join(out, rel));
+  while (!existsSync(dir)) dir = dirname(dir);
+  return statSync(dir).isDirectory() && !lstatSync(join(out, rel), { throwIfNoEntry: false })?.isDirectory();
+}
+
 const isFile = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 function filesUnder(out: string, rel: string): string[] {
@@ -73,6 +80,11 @@ export function writeTree(out: string, tree: Tree, earlier: Tree | null): string
   const outside = [...tree.keys()].filter((rel) => !inside(out, rel));
   if (outside.length)
     throw new Error(`${outside.join(", ")} would be written outside ${out} (a symbolic link, or an id with a path in it) — nothing was written.`);
+  const blocked = [...tree.keys()].filter((rel) => !writable(out, rel));
+  if (blocked.length)
+    throw new Error(
+      `${blocked.join(", ")} cannot be written in ${out}: a file stands where a folder is needed, or a folder where the file goes — nothing was written.`,
+    );
   const foreign = [...tree].filter(([rel, content]) => {
     const abs = join(out, rel);
     if (!existsSync(abs) || recorded?.has(rel) || (!recorded && earlier)) return false;

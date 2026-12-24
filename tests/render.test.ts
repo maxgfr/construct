@@ -473,6 +473,24 @@ describe("a render only deletes and overwrites what construct wrote", () => {
     expect(readdirSync(out)).toEqual(["design"]);
   });
 
+  it("writes nothing when a file stands where a folder is needed, or a folder where a file is", () => {
+    const out = freshDir();
+    renderSRD(brief, evidence, { level: "light", out, merge: false, generatedAt: "T" });
+    const before = readFileSync(join(out, "BUILD-PLAN.json"), "utf8");
+    writeFileSync(join(out, "design"), "a file of ours");
+    expect(() => complex(out)).toThrow(/design.*nothing was written/);
+    expect(readFileSync(join(out, "BUILD-PLAN.json"), "utf8")).toBe(before);
+    // Nor does the record claim the files the refused render never wrote.
+    rmSync(join(out, "design"));
+    mkdirSync(join(out, "design"));
+    writeFileSync(join(out, "design/PRINCIPLES.md"), "our own principles");
+    expect(() => complex(out)).toThrow(/design\/PRINCIPLES\.md already exist/);
+
+    rmSync(join(out, "TRACEABILITY.md"));
+    mkdirSync(join(out, "TRACEABILITY.md"));
+    expect(() => renderFromSRD(out, { merge: false, prd: false })).toThrow(/TRACEABILITY\.md.*nothing was written/);
+  });
+
   it("leaves the previous tree whole when the edited SRD.json cannot be rendered", () => {
     const out = freshDir();
     complex(out);
