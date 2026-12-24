@@ -40,6 +40,21 @@ export function saveBrief(runDir: string, brief: Brief): string {
 }
 
 /**
+ * Save what a brainstorm added to the brief's lists (`before` → `after`), and
+ * only that: `loadBrief` leaves out whatever it does not know, and writing its
+ * result back would delete it from the user's interview.
+ */
+export function saveBriefAdditions(runDir: string, before: Brief, after: Brief): string {
+  const brief = (JSON.parse(readFileSync(briefPath(runDir), "utf8")) ?? {}) as Record<string, unknown>;
+  for (const key of ["featureWishlist", "competitors", "nonGoals", "goals", "candidateTech", "openQuestions"] as const) {
+    const added = after[key].slice(before[key].length);
+    const current = brief[key];
+    if (added.length) brief[key] = Array.isArray(current) ? [...current, ...added] : after[key];
+  }
+  return saveBrief(runDir, brief as unknown as Brief);
+}
+
+/**
  * Scaffold a run. The brief is the user's interview: hours of answers nothing can
  * rebuild, so an existing one is only replaced when `replace` says so.
  */

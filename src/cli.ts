@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import { VERSION, ALL_SOURCE_KINDS, WEB_ENGINE_INPUTS, normalizeWebEngine } from "./types.js";
 import type { Angle, ResearchContext, WebEngine, EvidenceItem, DossierMeta, Level, SourceResult, SourceKind, BuildPlanDoc } from "./types.js";
 import { maskUrlSecrets, shellArg, slugify } from "./util.js";
-import { scaffoldBrief, saveBrief, loadBrief, validateBrief } from "./brief.js";
+import { scaffoldBrief, saveBriefAdditions, loadBrief, validateBrief } from "./brief.js";
 import { initBrainstorm, loadBrainstorm, saveBrainstorm, mergeBrainstorm, brainstormCounts, writeBrainstormMd } from "./brainstorm.js";
 import { maskResult, runResearch } from "./research/registry.js";
 import { FETCH_CONCURRENCY, MAX_TECH } from "./config.js";
@@ -456,7 +456,7 @@ async function main(): Promise<void> {
         const b = loadBrainstorm(out, warnBrief);
         if (!b) fail(`no brainstorm.json in ${out} — run \`construct brainstorm --out ${shellArg(out)}\` first to scaffold one.`);
         const r = mergeBrainstorm(brief, b!, new Date().toISOString(), warnBrief);
-        saveBrief(out, r.brief);
+        saveBriefAdditions(out, brief, r.brief);
         saveBrainstorm(out, r.brainstorm);
         writeBrainstormMd(out, r.brainstorm);
         if (p.bools.has("json")) {

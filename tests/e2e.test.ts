@@ -161,6 +161,30 @@ describe("e2e: brainstorm lifecycle", () => {
     expect(st.stdout).toMatch(/brainstorm\.json/);
   });
 
+  it("--merge adds to the brief and leaves everything else the user wrote in it", () => {
+    const run = join(tmp(), "run");
+    mkdirSync(run);
+    const written = {
+      idea: "x",
+      interviewNotes: "two hours of answers",
+      product: { problem: "p", positioning: "calm" },
+      constraints: { deployment: "on-prem" },
+      goals: "one goal",
+      featureWishlist: [{ title: "Save", acceptance: "when offline" }, { name: "Still without a title" }],
+    };
+    writeFileSync(join(run, "brief.json"), JSON.stringify(written));
+    const idea = (id: string, title: string, target: string) => ({ id, angle: "feature", title, status: "kept", target });
+    const ideas = [idea("B-001", "Share", "featureWishlist"), idea("B-002", "Another goal", "goals"), idea("B-003", "Rival", "competitors")];
+    writeFileSync(join(run, "brainstorm.json"), JSON.stringify({ schemaVersion: 1, idea: "x", createdAt: "T", ideas }));
+    expect(cli(["brainstorm", "--out", run, "--merge"]).status).toBe(0);
+    expect(JSON.parse(readFileSync(join(run, "brief.json"), "utf8"))).toEqual({
+      ...written,
+      goals: ["one goal", "Another goal"],
+      featureWishlist: [...written.featureWishlist, { title: "Share", priority: "could" }],
+      competitors: ["Rival"],
+    });
+  });
+
   it("brainstorm --merge without a brainstorm.json fails cleanly", () => {
     const run = join(tmp(), "run");
     cli(["init", "--idea", "x", "--out", run]);

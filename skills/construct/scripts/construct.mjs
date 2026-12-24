@@ -15734,6 +15734,15 @@ function saveBrief(runDir, brief) {
   writeFileAtomic(path, JSON.stringify(brief, null, 2));
   return path;
 }
+function saveBriefAdditions(runDir, before, after) {
+  const brief = JSON.parse(readFileSync8(briefPath(runDir), "utf8")) ?? {};
+  for (const key of ["featureWishlist", "competitors", "nonGoals", "goals", "candidateTech", "openQuestions"]) {
+    const added = after[key].slice(before[key].length);
+    const current2 = brief[key];
+    if (added.length) brief[key] = Array.isArray(current2) ? [...current2, ...added] : after[key];
+  }
+  return saveBrief(runDir, brief);
+}
 function scaffoldBrief(runDir, idea, now, opts = {}) {
   if (!opts.replace && existsSync5(briefPath(runDir))) {
     throw new Error(
@@ -51626,7 +51635,7 @@ async function main() {
         const b2 = loadBrainstorm(out2, warnBrief);
         if (!b2) fail(`no brainstorm.json in ${out2} \u2014 run \`construct brainstorm --out ${shellArg(out2)}\` first to scaffold one.`);
         const r = mergeBrainstorm(brief, b2, (/* @__PURE__ */ new Date()).toISOString(), warnBrief);
-        saveBrief(out2, r.brief);
+        saveBriefAdditions(out2, brief, r.brief);
         saveBrainstorm(out2, r.brainstorm);
         writeBrainstormMd(out2, r.brainstorm);
         if (p.bools.has("json")) {
