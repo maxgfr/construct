@@ -4812,6 +4812,8 @@ var init_rank = __esm({
 var NEXT;
 var BEFORE;
 var INDEX;
+var PARTS;
+var BEGUN;
 var lstat;
 var codeOf;
 var FRAME_FILE;
@@ -4823,6 +4825,8 @@ var init_generation = __esm({
     NEXT = ".next";
     BEFORE = ".before.json";
     INDEX = "frames.json";
+    PARTS = /* @__PURE__ */ new Set(["TRANSCRIPT.md", "segments.json", "meta.json", "FRAMES.md", INDEX, "frames"]);
+    BEGUN = /^\.next-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
     lstat = (path) => lstatSync2(path, { throwIfNoEntry: false });
     codeOf = (e) => e.code ?? "";
     FRAME_FILE = /^frames\/\d{4,}_(?:\d+-)?\d{2}-\d{2}\.jpg$/;
@@ -9076,7 +9080,7 @@ function cacheDir() {
   return namedCacheDir() ?? userTmpDir("cache");
 }
 function cachePath(url, acceptLanguage = "", extractor = "native", variant = "") {
-  const canon = canonicalizeUrl(url) + (extractor === "browser" ? ROUTE.exec(url.trim())?.[1] ?? "" : "");
+  const canon = canonicalizeUrl(url) + (extractor === "browser" || extractor === HOST_CACHE_NS ? ROUTE.exec(url.trim())?.[1] ?? "" : "");
   const domain = domainOf(url).replace(/[^a-z0-9.-]/gi, "_") || "url";
   const ns = extractor === "browser" ? "browser\0no-overlays" : extractor === "firecrawl" ? "firecrawl\0shaped" : extractor;
   const key = `${canon}\0${acceptLanguage}\0${ns}${variant ? `\0${variant}` : ""}`;
@@ -12179,11 +12183,17 @@ function contentStart(clean3, main2, stats) {
   if (!article || stats(article.start, article.end).len * 2 < stats(main2.start, main2.end).len) return main2.start;
   const before = clean3.slice(main2.start, article.from);
   if (/<h[1-6](?=[\s/>])/i.test(before)) return main2.start;
-  const closed = [...elementsWith(before, new RegExp(CLOSED, "gi"))].flatMap((tag) => balancedRegions(before, tag, (open2) => CLOSED.test(open2)));
-  for (const m of before.matchAll(LOOSE_TAG_RE)) {
-    if (NOTICE.test(m[0]) && !closed.some((r) => r.from <= m.index && m.index < r.end)) return main2.start + m.index;
-  }
-  return article.from;
+  const regions = (attribute, isOne) => [...elementsWith(before, attribute)].flatMap((tag) => balancedRegions(before, tag, isOne));
+  const inside2 = (panels, at2) => panels.some((r) => r.from <= at2 && at2 < r.end);
+  const closed = regions(new RegExp(CLOSED, "gi"), (open2) => CLOSED.test(open2));
+  const notice = [...before.matchAll(LOOSE_TAG_RE)].find((m) => NOTICE.test(m[0]) && !inside2(closed, m.index));
+  const ids = new Set([...clean3.matchAll(OPENS)].map((m) => m[1]));
+  const opened = ids.size ? regions(/\sid\s*=/gi, (open2) => ids.has(htmlAttributes(open2).get("id"))) : [];
+  const sentence = [...before.matchAll(TEXT_BLOCK)].find((m) => {
+    const { len, link } = stats(main2.start + m.index, main2.start + m.index + m[0].length);
+    return link * 2 < len && SENTENCE_END2.test(m[2].replace(LOOSE_TAG_RE, "").trim()) && !inside2(closed, m.index) && !inside2(opened, m.index);
+  });
+  return Math.min(article.from, ...[notice, sentence].flatMap((m) => m ? [main2.start + m.index] : []));
 }
 function mainContent(html) {
   const rendered = dropElements(html, ["script", "style", "template", "svg"]);
@@ -12666,6 +12676,9 @@ var SIDE_TAGS;
 var SIDE_WORDS;
 var NOTICE;
 var CLOSED;
+var OPENS;
+var TEXT_BLOCK;
+var SENTENCE_END2;
 var PDF_URL_RE;
 var PDF_ROUTE_RE;
 var NON_PDF_TAIL_RE;
@@ -12798,6 +12811,9 @@ ${NUL2}${i2}${NUL2}
     SIDE_WORDS = /comment|repl(?:y|ies)|respon[ds]|discuss|review|related|sidebar|footer|cookie|consent|banner|promo|newsletter/i;
     NOTICE = /\srole\s*=\s*["']?(?:alert|note)(?=["'\s/>])|\sclass\s*=\s*["'][^"']*\b(?:alert|notice|admonition|callout)\b/i;
     CLOSED = /\saria-hidden\s*=\s*["']?true(?=["'\s/>])/i;
+    OPENS = /\s(?:aria-controls|data-(?:bs-)?target|popovertarget|commandfor)\s*=\s*["']?#?([\w:.-]+)/gi;
+    TEXT_BLOCK = /<(p|div)(?=[\s>])[^<>]*>([^<]*(?:<(?!\/?(?:p|div|ul|ol|table|form|section)(?=[\s/>]))[^<]*)*)<\/\1\s*>/gi;
+    SENTENCE_END2 = /[.!?\u2026\u3002][)"'\u00BB\u201D\u2019]*$/;
     PDF_URL_RE = /\.pdf($|[?#])/i;
     PDF_ROUTE_RE = /\/pdf\/[^/?#]+($|[?#])/i;
     NON_PDF_TAIL_RE = /\.(html?|php|aspx?|jsp|json|xml|txt|md|csv)($|[?#])/i;
@@ -17096,9 +17112,9 @@ var UNNAMED_RECEIVER;
 var init_types = __esm2({
   "src/types.ts"() {
     "use strict";
-    ENGINE_VERSION = "2.32.7";
+    ENGINE_VERSION = "2.32.8";
     SCHEMA_VERSION = 5;
-    EXTRACTOR_VERSION = 30;
+    EXTRACTOR_VERSION = 31;
     UNNAMED_RECEIVER = "?";
   }
 });
@@ -19794,8 +19810,11 @@ function extractImports(ext, content) {
     while (m = req.exec(content)) hard(m[1]);
   } else if (C_CPP.has(ext)) {
     let m;
-    const inc = /^[^\S\r\n]*#\s*include\s*"([^"]+)"/gm;
-    while (m = inc.exec(content)) hard(m[1]);
+    const inc = /^[^\S\r\n]*#\s*include\s*(?:"([^"]+)"|(<[^>\r\n]+>))/gm;
+    while (m = inc.exec(content)) {
+      if (m[1] !== void 0) hard(m[1]);
+      else soft(m[2]);
+    }
   } else if (ext === ".php") {
     let m;
     const firstType = PHP_TYPE_DECL.exec(content)?.index ?? Infinity;
@@ -26277,6 +26296,87 @@ var init_doc2 = __esm2({
     DECORATION = /decorator|annotation|modifiers/;
   }
 });
+function rubyBareCalls(root, symbols, relations) {
+  const out2 = /* @__PURE__ */ new Set();
+  const declared = /* @__PURE__ */ new Set();
+  const methodsOf = /* @__PURE__ */ new Map();
+  for (const s of symbols) {
+    if (s.kind !== "def" && s.kind !== "attr") continue;
+    declared.add(s.name);
+    let own = methodsOf.get(s.parent);
+    if (!own) methodsOf.set(s.parent, own = /* @__PURE__ */ new Set());
+    own.add(s.name);
+  }
+  if (!declared.size) return out2;
+  const reaches = (type, name2) => {
+    if (methodsOf.get(void 0)?.has(name2)) return true;
+    if (type === void 0) return false;
+    const from = /* @__PURE__ */ new Set([type]);
+    for (const t of from) {
+      if (methodsOf.get(t)?.has(name2)) return true;
+      for (const r of relations) if (r.from === t) from.add(r.to);
+    }
+    return false;
+  };
+  const scopes = [{ type: void 0, bound: /* @__PURE__ */ new Set(), sites: [] }];
+  const stack = [{ node: root, scope: scopes[0] }];
+  while (stack.length) {
+    const { node, scope } = stack.pop();
+    const type = node.type;
+    let inner = scope;
+    if (SCOPES.has(type)) {
+      const own = type === "class" || type === "module" ? node.childForFieldName("name")?.text : void 0;
+      scopes.push(inner = { type: own ?? scope.type, bound: /* @__PURE__ */ new Set(), sites: [] });
+    }
+    if (type === "regex") for (const m of node.text.matchAll(/\(\?<(\w+)>/g)) inner.bound.add(m[1]);
+    const kids = node.namedChildren;
+    const named2 = type === "call" ? node.childForFieldName("method") : SCOPES.has(type) ? node.childForFieldName("name") : null;
+    for (let i2 = 0; i2 < kids.length; i2++) {
+      const c2 = kids[i2];
+      if (c2.type === "hash_key_symbol" && type === "keyword_pattern") inner.bound.add(c2.text);
+      if (c2.type !== "identifier") {
+        stack.push({ node: c2, scope: inner });
+        continue;
+      }
+      const binds = BINDERS.has(type) || i2 === 0 && FIRST.has(type) || i2 === 1 && (type === "match_pattern" || type === "test_pattern");
+      if (binds) inner.bound.add(c2.text);
+      else if (!NAMES.has(type) && c2.startIndex !== named2?.startIndex && declared.has(c2.text)) inner.sites.push(c2);
+    }
+  }
+  for (const { type, bound, sites } of scopes)
+    for (const s of sites) if (!bound.has(s.text) && reaches(type, s.text)) out2.add(s.startIndex);
+  return out2;
+}
+var SCOPES;
+var BINDERS;
+var FIRST;
+var NAMES;
+var init_ruby_calls = __esm2({
+  "src/ast/ruby-calls.ts"() {
+    "use strict";
+    SCOPES = /* @__PURE__ */ new Set(["method", "singleton_method", "class", "module", "singleton_class"]);
+    BINDERS = /* @__PURE__ */ new Set([
+      "method_parameters",
+      "block_parameters",
+      "lambda_parameters",
+      "destructured_parameter",
+      "splat_parameter",
+      "hash_splat_parameter",
+      "block_parameter",
+      "left_assignment_list",
+      "destructured_left_assignment",
+      "rest_assignment",
+      "exception_variable",
+      "array_pattern",
+      "find_pattern",
+      "as_pattern",
+      "keyword_pattern",
+      "alternative_pattern"
+    ]);
+    FIRST = /* @__PURE__ */ new Set(["optional_parameter", "keyword_parameter", "assignment", "operator_assignment", "for", "in_clause"]);
+    NAMES = /* @__PURE__ */ new Set(["setter", "alias", "undef", "scope_resolution"]);
+  }
+});
 function heritageNodes(clause) {
   if (!clause) return [];
   const out2 = [];
@@ -26471,6 +26571,7 @@ var init_specs = __esm2({
     "use strict";
     init_node();
     init_doc2();
+    init_ruby_calls();
     heritageTargets = (clause) => heritageNodes(clause).map((t) => t.to);
     childOfType = (node, type) => node.namedChildren.find((c2) => c2.type === type);
     rel = (kind, from, to, node) => ({
@@ -26911,6 +27012,7 @@ var init_specs = __esm2({
         // Ruby models every invocation — dotted, parenthesized, or bare command form
         // (`puts "x"`) — as a `call` node whose callee is the `method` field.
         calls: { call: "function" },
+        bareCalls: rubyBareCalls,
         // A bare `private` switches every following definition in the body to
         // private. It is a method call, not a keyword, so nothing but position says so.
         sectionVisibility: (node) => (node.type === "identifier" || node.type === "call") && /^(private|protected)$/.test(node.text) ? false : node.type === "identifier" && node.text === "public" ? true : void 0,
@@ -26987,8 +27089,12 @@ var init_specs = __esm2({
           "annotation_type_body",
           "program",
           // A record's components ARE its public accessors.
-          "formal_parameters"
+          "formal_parameters",
+          // A class, record, enum or interface may be local to a method.
+          "block",
+          "constructor_body"
         ]),
+        codeBlocks: /* @__PURE__ */ new Set(["block", "constructor_body"]),
         exported: byPublicKeyword,
         imports: { import_declaration: "path" },
         calls: { method_invocation: "function", object_creation_expression: "constructor" },
@@ -27114,7 +27220,8 @@ var init_specs = __esm2({
           // user-defined conversion and a finalizer were not, and both are part of
           // the type's surface.
           conversion_operator_declaration: "operator",
-          destructor_declaration: "destructor"
+          destructor_declaration: "destructor",
+          local_function_statement: "function"
         },
         containers: /* @__PURE__ */ new Set([
           "namespace_declaration",
@@ -27126,8 +27233,12 @@ var init_specs = __esm2({
           // an ERROR, its members listed there.
           "ERROR",
           // A positional record's parameters ARE its public properties.
-          "parameter_list"
+          "parameter_list",
+          // Local functions, in a member or in a file's top-level statements.
+          "block",
+          "global_statement"
         ]),
+        codeBlocks: /* @__PURE__ */ new Set(["block", "global_statement"]),
         exported: byPublicKeyword,
         calls: { invocation_expression: "function", object_creation_expression: "constructor" },
         kindFrom: {
@@ -27404,8 +27515,12 @@ var init_specs = __esm2({
           "class_parameters",
           "parameters",
           // The `def`s an `extension` block introduces hang directly off it.
-          "extension_definition"
+          "extension_definition",
+          // Types and `def`s local to a method, in braces or indented.
+          "block",
+          "indented_block"
         ]),
+        codeBlocks: /* @__PURE__ */ new Set(["block", "indented_block"]),
         parentFrom: {
           // `extension (queue: String) def shout` adds `shout` TO String. Without
           // this the def surfaced unparented, reading as a top-level `shout` — the
@@ -28025,7 +28140,7 @@ function capCallSites(sites, max) {
   }
   return kept.sort((a, b) => byStr(a.name, b.name) || a.line - b.line || byStr(a.receiver ?? "", b.receiver ?? "") || byStr(a.receiverIs ?? "", b.receiverIs ?? "") || byStr(a.within ?? "", b.within ?? ""));
 }
-function collectAll(root, spec, defNames, maxCalls) {
+function collectAll(root, spec, defNames, maxCalls, bareCalls) {
   const identsFound = /* @__PURE__ */ new Set();
   const wantCalls = spec.calls !== void 0;
   const calls = [];
@@ -28055,6 +28170,7 @@ function collectAll(root, spec, defNames, maxCalls) {
   while (stack.length) {
     const node = stack.pop();
     const type = node.type;
+    if (bareCalls && type === "identifier" && bareCalls.has(node.startIndex)) addCall(node.text, node);
     const kids = node.namedChildren;
     const flags2 = typeFlagsOf(type);
     if (csharp2 && (type === "using_directive" || type === "namespace_declaration" || type === "file_scoped_namespace_declaration")) {
@@ -28210,6 +28326,7 @@ function extractAst(rel2, ext, content, opts = {}) {
     const walkChildren = (container, ctx) => {
       let sectionPublic = ctx.sectionPublic;
       const bareKind = spec.bareMembers?.[container.type];
+      if (!ctx.inFunctionBody && spec.codeBlocks?.has(container.type)) ctx = { ...ctx, inFunctionBody: true };
       if (spec.localNames && !spec.localNames(container).length) ctx = { ...ctx, locals: { names: /* @__PURE__ */ new Set(), up: ctx.locals } };
       for (const c2 of container.namedChildren) {
         if (spec.localNames) for (const name2 of spec.localNames(c2)) ctx.locals.names.add(name2);
@@ -28546,7 +28663,8 @@ function extractAst(rel2, ext, content, opts = {}) {
       root,
       spec,
       new Set(symbols.map((s) => s.name)),
-      opts.maxCalls ?? DEFAULT_MAX_CALLS
+      opts.maxCalls ?? DEFAULT_MAX_CALLS,
+      spec.bareCalls?.(root, symbols, relations)
     );
     const wantImports = opts.imports !== false;
     const refs = wantImports ? extractImports(ext, content) : [];
@@ -28622,7 +28740,7 @@ var init_extract = __esm2({
     MAX_LITERAL_LEN2 = 80;
     MAX_FUNC_DEPTH = 2;
     MAX_WALK_DEPTH = 256;
-    NESTED_TYPE_KINDS = /* @__PURE__ */ new Set(["class", "struct", "enum", "interface", "trait", "type", "record", "union"]);
+    NESTED_TYPE_KINDS = /* @__PURE__ */ new Set(["class", "struct", "enum", "interface", "trait", "type", "record", "union", "object"]);
     ANON_DEFAULT_FN = /* @__PURE__ */ new Set([
       "function",
       "function_expression",
@@ -31128,6 +31246,7 @@ function resolveJvm(fromRel, spec, ctx) {
   return hit ? { kind: "resolved", target: hit } : { kind: "external" };
 }
 function resolveC(fromRel, spec, ctx) {
+  if (spec.startsWith("<")) return resolveBracketed(spec, ctx);
   const fromDir = fromRel.includes("/") ? posix22.dirname(fromRel) : "";
   let hit = firstExisting(ctx, [posix22.join(fromDir, spec)]);
   if (!hit) {
@@ -31149,6 +31268,24 @@ function resolveC(fromRel, spec, ctx) {
   if (hit) return { kind: "resolved", target: hit };
   if (SYSTEM_HEADERS.has(spec) || SYSTEM_HEADER_DIR.test(spec)) return { kind: "external" };
   return { kind: "dangling", reason: "missing-include" };
+}
+function resolveBracketed(spec, ctx) {
+  const memo = ctx.cRootMemo ??= /* @__PURE__ */ new Map();
+  let hit = memo.get(spec);
+  if (hit === void 0) {
+    const name2 = spec.slice(1, -1).trim();
+    const found = /* @__PURE__ */ new Set();
+    if (!SYSTEM_HEADERS.has(name2) && !SYSTEM_HEADER_DIR.test(name2)) {
+      for (const root of ctx.cIncludeRoots) {
+        const target = firstExisting(ctx, [posix22.join(root, name2)]);
+        if (target) found.add(target);
+        if (found.size > 1) break;
+      }
+    }
+    hit = found.size === 1 ? [...found][0] : null;
+    memo.set(spec, hit);
+  }
+  return hit ? { kind: "resolved", target: hit } : { kind: "external" };
 }
 function resolveRuby(fromRel, spec, ctx) {
   if (spec.startsWith(".")) {
@@ -34188,7 +34325,11 @@ function createCallBinder(scan22, pairs, opts = {}) {
     }
     return found === void 0 ? void 0 : [found];
   };
-  const inFunction = (s) => s.parent !== void 0 && fnParentsOf(s.file).has(s.parent);
+  const inFunction = (s) => {
+    if (s.parent === void 0) return false;
+    const functions = fnParentsOf(s.file);
+    return functions.has(s.parent) || s.parentPath !== void 0 && functions.size > 0 && s.parentPath.split("/").some((p) => functions.has(p));
+  };
   const isMember = (s) => s.parent !== void 0 && !fnParentsOf(s.file).has(s.parent);
   const byName = /* @__PURE__ */ new Map();
   for (const f of scan22.files) {
@@ -34420,6 +34561,12 @@ function createCallBinder(scan22, pairs, opts = {}) {
         if (!r2) byClass.set(enclosing ?? null, r2 = readInherited(enclosing));
         return r2;
       }
+      if (receiver === void 0 && family === "ruby" && !recall && ownTypes.size > 1) {
+        enclosing ??= enclosingOf(c2);
+        let r2 = byClass.get(enclosing ?? null);
+        if (!r2) byClass.set(enclosing ?? null, r2 = { ...reading("bare"), inside: typeAround(enclosing) });
+        return r2;
+      }
       if (receiver === void 0) return BARE;
       if (receiver === UNNAMED_RECEIVER) return UNNAMED;
       if (family === "rust" && receiver === "super") {
@@ -34552,8 +34699,10 @@ function createCallBinder(scan22, pairs, opts = {}) {
       const reachable2 = (d) => !(bareRust && d.kind === "enum-member" && !variantInScope(d)) && !(scopeLine !== void 0 && (d.file !== f.rel || modScope(d.line) !== scopeLine)) && !isHomonym(d);
       let local2;
       if (recall) local2 = ownAny.get(name2);
-      else if (shape === "bare") local2 = bareIsFree ? ownFree.get(name2) : ownAny.get(name2);
-      else if (shape === "self") {
+      else if (shape === "bare") {
+        if (family === "ruby" && how.inside !== void 0) local2 = memberOf(how.inside, name2);
+        local2 ??= bareIsFree ? ownFree.get(name2) : ownAny.get(name2);
+      } else if (shape === "self") {
         local2 = selfType !== void 0 ? memberOf(selfType, name2) : void 0;
         if (receiver === "super") {
           for (let t = selfType, hops = 0; !local2 && t !== void 0 && hops < MAX_BASE_HOPS; hops++) {
@@ -35639,7 +35788,7 @@ function outlineOf(rel2, ext, text, record2) {
 }
 function relocate(sym, outline) {
   const here = outline.symbols.filter((s) => s.name === sym.name && s.line === sym.line && !REFERENCE_KINDS6.has(s.kind));
-  const found = here.find((s) => s.kind === sym.kind && s.parent === sym.parent) ?? here[0];
+  const found = here.find((s) => s.kind === sym.kind && s.parent === sym.parent) ?? here.find((s) => s.parent === sym.parent || s.parent === void 0 || sym.parent === void 0);
   if (!found) {
     throw new Error(`"${sym.name}" is no longer declared at ${sym.file}:${sym.line} \u2014 the file changed after it was indexed; re-scan and retry`);
   }
@@ -41132,7 +41281,7 @@ function replaceOrRewrite(path, data) {
   try {
     replaceFile(path, data);
   } catch (error) {
-    if (isLink(path)) throw error;
+    if (isLink(path) || FULL.has(error.code ?? "")) throw error;
     writeFileSync42(path, data);
   }
 }
@@ -41145,9 +41294,11 @@ function refuseLinks(dir, names) {
     if (isLink(path)) throw new Error(`${path} is a symbolic link, to ${readlinkSync2(path)}: index files are not written through a link \u2014 remove it and retry`);
   }
 }
+var FULL;
 var init_replace_file = __esm2({
   "src/replace-file.ts"() {
     "use strict";
+    FULL = /* @__PURE__ */ new Set(["ENOSPC", "EDQUOT", "EFBIG"]);
   }
 });
 function readEmbeddingsFile(path) {
