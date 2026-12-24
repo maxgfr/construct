@@ -546,6 +546,34 @@ describe("check --semantic binds verdicts to claim + evidence CONTENT (stale-ver
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("says which four-field verdicts the gate will refuse, and which rows it could not read", () => {
+    const dir = twoClaims();
+    runReview(dir);
+    const f = join(dir, "fragments.json");
+    const rows = [
+      { claimId: "FR-001", evidenceId: "E1", verdict: "supported", note: "" },
+      { claimId: "FR-002", evidenceId: "E2", verdict: "supported", note: "" },
+      { claim: "FR-002", evidence: "E2", verdict: "refuted", note: "" },
+    ];
+    writeFileSync(f, JSON.stringify(rows.slice(0, 2)));
+    expect(formatReviewReport(applyVerdicts(dir, f))).toMatch(/every grounded claim is backed/);
+
+    rmSync(join(dir, "VERIFY.todo.json"));
+    writeFileSync(f, JSON.stringify(rows));
+    const r = applyVerdicts(dir, f);
+    expect(r).toMatchObject({ unbound: ["FR-001·E1", "FR-002·E2"], ignoredRows: [3] });
+    const text = formatReviewReport(r);
+    expect(text).toMatch(/2 verdict\(s\) carry no fingerprint.*FR-001·E1, FR-002·E2.*check --semantic/);
+    expect(text).toMatch(/1 row\(s\) ignored.*row 3/);
+    expect(text).not.toMatch(/every grounded claim is backed/);
+
+    const ledger = readFileSync(join(dir, "VERIFY.json"), "utf8");
+    writeFileSync(f, JSON.stringify(rows.slice(2)));
+    expect(() => applyVerdicts(dir, f)).toThrow(/no row .* names a claimId/);
+    expect(readFileSync(join(dir, "VERIFY.json"), "utf8")).toBe(ledger);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("never lets a fingerprint-less (legacy) ledger silently certify — it is explicit and degradable", () => {
     const dir = twoClaims();
     reviewed(dir);

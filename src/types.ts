@@ -561,6 +561,11 @@ export interface ClaimVerifyResult {
   // verdicts — the gate certified claims that no longer existed. Optional so a
   // pre-3.0 VERIFY.json still parses (it degrades to a warning).
   srdGeneratedAt?: string;
+  // Told by `review --apply`, not kept in VERIFY.json: the rows that name no
+  // claimId + evidenceId and were left out, and the verdicts tied to no text
+  // (the four-field shape, without a worklist that says what they judged).
+  ignoredRows?: number[];
+  unbound?: string[];
 }
 
 // ---------------------------------------------------------------------------

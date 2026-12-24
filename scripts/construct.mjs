@@ -49207,8 +49207,12 @@ function applyVerdicts(runDir, verdictsPath) {
   const verdicts = [];
   const seen = /* @__PURE__ */ new Set();
   const key = pairKey;
-  for (const v of list) {
-    if (!v || typeof v.claimId !== "string" || typeof v.evidenceId !== "string") continue;
+  const ignoredRows = [];
+  for (const [i2, v] of list.entries()) {
+    if (!v || typeof v.claimId !== "string" || typeof v.evidenceId !== "string") {
+      ignoredRows.push(i2 + 1);
+      continue;
+    }
     const verdict = VALID_VERDICTS.includes(v.verdict) ? v.verdict : void 0;
     const k = key(v.claimId, v.evidenceId);
     verdicts.push({
@@ -49223,6 +49227,9 @@ function applyVerdicts(runDir, verdictsPath) {
       note: typeof v.note === "string" ? v.note : ""
     });
     seen.add(k);
+  }
+  if (ignoredRows.length && !verdicts.length) {
+    throw new Error(`no row of ${verdictsPath} names a claimId and an evidenceId, so none can be applied. VERIFY.json was NOT written.`);
   }
   for (const p of todoPairs) {
     if (seen.has(key(p.claimId, p.evidenceId))) continue;
@@ -49263,7 +49270,13 @@ function applyVerdicts(runDir, verdictsPath) {
   const result = reduceVerdicts(verdicts);
   const srdGeneratedAt = readSrdGeneratedAt(runDir);
   writeFileSync12(join40(runDir, "VERIFY.json"), JSON.stringify({ ...result, ...srdGeneratedAt ? { srdGeneratedAt } : {}, verdicts }, null, 2));
-  return { ...result, ...srdGeneratedAt ? { srdGeneratedAt } : {} };
+  const unbound = verdicts.filter((v) => v.verdict && !v.fingerprint).map((v) => `${v.claimId}\xB7${v.evidenceId}`);
+  return {
+    ...result,
+    ...srdGeneratedAt ? { srdGeneratedAt } : {},
+    ...ignoredRows.length ? { ignoredRows } : {},
+    ...unbound.length ? { unbound } : {}
+  };
 }
 function normalizedRank(pairs) {
   const bySource = /* @__PURE__ */ new Map();
@@ -49341,8 +49354,17 @@ function formatReviewReport(r) {
   if (r.unadjudicated.length) {
     lines.push(`  \u26A0 ${r.unadjudicated.length} claim(s) not fully adjudicated: ${r.unadjudicated.join(", ")}`);
   }
+  if (r.ignoredRows?.length) {
+    lines.push(`  \u26A0 ${r.ignoredRows.length} row(s) ignored, without a claimId and an evidenceId: row ${r.ignoredRows.slice(0, 12).join(", ")}`);
+  }
+  if (r.unbound?.length) {
+    const more = r.unbound.length > 12 ? ` (+${r.unbound.length - 12} more)` : "";
+    lines.push(
+      `  \u26A0 ${r.unbound.length} verdict(s) carry no fingerprint and no worklist says what they judged: ${r.unbound.slice(0, 12).join(", ")}${more}. \`check --semantic\` will refuse them: re-run \`construct review\` and judge the new worklist.`
+    );
+  }
   lines.push(
-    !r.ok ? `  \u2717 some claims are refuted or unsupported` : r.unadjudicated.length ? `  \u2713 no refuted or unsupported claims (${r.unadjudicated.length} still unadjudicated \u2014 see above)` : `  \u2713 every grounded claim is backed by its cited evidence`
+    !r.ok ? `  \u2717 some claims are refuted or unsupported` : r.unadjudicated.length ? `  \u2713 no refuted or unsupported claims (${r.unadjudicated.length} still unadjudicated \u2014 see above)` : r.unbound?.length ? `  \u2713 no refuted or unsupported claims (but see the verdicts above that count for nothing)` : `  \u2713 every grounded claim is backed by its cited evidence`
   );
   return lines.join("\n");
 }

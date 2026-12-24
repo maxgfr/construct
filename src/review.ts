@@ -356,8 +356,12 @@ export function applyVerdicts(runDir: string, verdictsPath: string): ClaimVerify
   const verdicts: ClaimVerdict[] = [];
   const seen = new Set<string>();
   const key = pairKey;
-  for (const v of list as any[]) {
-    if (!v || typeof v.claimId !== "string" || typeof v.evidenceId !== "string") continue;
+  const ignoredRows: number[] = [];
+  for (const [i, v] of (list as any[]).entries()) {
+    if (!v || typeof v.claimId !== "string" || typeof v.evidenceId !== "string") {
+      ignoredRows.push(i + 1);
+      continue;
+    }
     const verdict = VALID_VERDICTS.includes(v.verdict) ? (v.verdict as VerdictKind) : (undefined as unknown as VerdictKind);
     const k = key(v.claimId, v.evidenceId);
     verdicts.push({
@@ -372,6 +376,10 @@ export function applyVerdicts(runDir: string, verdictsPath: string): ClaimVerify
       note: typeof v.note === "string" ? v.note : "",
     });
     seen.add(k);
+  }
+
+  if (ignoredRows.length && !verdicts.length) {
+    throw new Error(`no row of ${verdictsPath} names a claimId and an evidenceId, so none can be applied. VERIFY.json was NOT written.`);
   }
 
   // Cross-reference the worklist (VERIFY.todo.json): a claim↔evidence pair DROPPED
@@ -447,7 +455,13 @@ export function applyVerdicts(runDir: string, verdictsPath: string): ClaimVerify
   // certify a re-rendered SRD with stale adjudications.
   const srdGeneratedAt = readSrdGeneratedAt(runDir);
   writeFileSync(join(runDir, "VERIFY.json"), JSON.stringify({ ...result, ...(srdGeneratedAt ? { srdGeneratedAt } : {}), verdicts }, null, 2));
-  return { ...result, ...(srdGeneratedAt ? { srdGeneratedAt } : {}) };
+  const unbound = verdicts.filter((v) => v.verdict && !v.fingerprint).map((v) => `${v.claimId}·${v.evidenceId}`);
+  return {
+    ...result,
+    ...(srdGeneratedAt ? { srdGeneratedAt } : {}),
+    ...(ignoredRows.length ? { ignoredRows } : {}),
+    ...(unbound.length ? { unbound } : {}),
+  };
 }
 
 /**
@@ -551,12 +565,24 @@ export function formatReviewReport(r: ClaimVerifyResult): string {
   if (r.unadjudicated.length) {
     lines.push(`  ⚠ ${r.unadjudicated.length} claim(s) not fully adjudicated: ${r.unadjudicated.join(", ")}`);
   }
+  if (r.ignoredRows?.length) {
+    lines.push(`  ⚠ ${r.ignoredRows.length} row(s) ignored, without a claimId and an evidenceId: row ${r.ignoredRows.slice(0, 12).join(", ")}`);
+  }
+  if (r.unbound?.length) {
+    const more = r.unbound.length > 12 ? ` (+${r.unbound.length - 12} more)` : "";
+    lines.push(
+      `  ⚠ ${r.unbound.length} verdict(s) carry no fingerprint and no worklist says what they judged: ${r.unbound.slice(0, 12).join(", ")}${more}. ` +
+        `\`check --semantic\` will refuse them: re-run \`construct review\` and judge the new worklist.`,
+    );
+  }
   lines.push(
     !r.ok
       ? `  ✗ some claims are refuted or unsupported`
       : r.unadjudicated.length
         ? `  ✓ no refuted or unsupported claims (${r.unadjudicated.length} still unadjudicated — see above)`
-        : `  ✓ every grounded claim is backed by its cited evidence`,
+        : r.unbound?.length
+          ? `  ✓ no refuted or unsupported claims (but see the verdicts above that count for nothing)`
+          : `  ✓ every grounded claim is backed by its cited evidence`,
   );
   return lines.join("\n");
 }
