@@ -36,22 +36,37 @@ export function emptyLedger(): IdLedger {
   return { schemaVersion: ID_LEDGER_SCHEMA_VERSION, next: 1, assigned: {} };
 }
 
+/** The ledger the evidence on disk implies: numbering afresh would give an id the SRD cites to another page. */
+function ledgerFromEvidence(dir: string): IdLedger {
+  const ledger = emptyLedger();
+  try {
+    for (const e of JSON.parse(readFileSync(join(dir, "evidence.json"), "utf8")) as EvidenceItem[]) {
+      const n = Number(/^E(\d+)$/.exec(e?.id)?.[1]);
+      if (!n) continue;
+      ledger.assigned[contentKey(e)] ??= e.id;
+      ledger.next = Math.max(ledger.next, n + 1);
+    }
+  } catch {
+    // No readable dossier: nothing is numbered yet.
+  }
+  return ledger;
+}
+
 /**
- * Read the run's id ledger. A missing, unreadable or foreign-version ledger
- * degrades to an empty one — a fresh numbering is a cosmetic regression, while
- * throwing here would block a research run over a cache file.
+ * Read the run's id ledger. A missing, unreadable or foreign-version one is
+ * rebuilt from the dossier beside it rather than blocking the research run.
  */
 export function loadLedger(dir: string): IdLedger {
   const p = join(dir, "ids.json");
-  if (!existsSync(p)) return emptyLedger();
+  if (!existsSync(p)) return ledgerFromEvidence(dir);
   try {
     const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<IdLedger>;
-    if (raw.schemaVersion !== ID_LEDGER_SCHEMA_VERSION) return emptyLedger();
+    if (raw.schemaVersion !== ID_LEDGER_SCHEMA_VERSION) return ledgerFromEvidence(dir);
     const assigned = raw.assigned && typeof raw.assigned === "object" ? (raw.assigned as Record<string, string>) : {};
     const next = typeof raw.next === "number" && raw.next >= 1 ? raw.next : 1;
     return { schemaVersion: ID_LEDGER_SCHEMA_VERSION, next, assigned };
   } catch {
-    return emptyLedger();
+    return ledgerFromEvidence(dir);
   }
 }
 

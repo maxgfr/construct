@@ -149,6 +149,20 @@ describe("evidence ids survive a re-research (A1)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("reads the ids back from the dossier when the ledger is gone, so a cited id never names another page", () => {
+    const dir = join(tmp(), "evidence");
+    const a = item({ location: "https://a.com#~1", url: "https://a.com", ref: "https://a.com" });
+    const b = item({ location: "https://b.com#~1", url: "https://b.com", ref: "https://b.com" });
+    writeDossier(dir, [{ id: "E4", ...a }], META);
+    rmSync(join(dir, "ids.json"));
+    const ids = assignIds([result([a, b])], loadLedger(dir)).map((e) => [e.id, e.url]);
+    expect(ids).toEqual([
+      ["E4", "https://a.com"],
+      ["E5", "https://b.com"],
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("fingerprints the dossier so a changed corpus is detectable", () => {
     const base = assignIds([result([item()])], emptyLedger());
     const same = assignIds([result([item()])], emptyLedger());

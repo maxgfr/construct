@@ -47427,17 +47427,30 @@ function contentKey(it) {
 function emptyLedger() {
   return { schemaVersion: ID_LEDGER_SCHEMA_VERSION, next: 1, assigned: {} };
 }
+function ledgerFromEvidence(dir) {
+  const ledger = emptyLedger();
+  try {
+    for (const e of JSON.parse(readFileSync23(join34(dir, "evidence.json"), "utf8"))) {
+      const n = Number(/^E(\d+)$/.exec(e?.id)?.[1]);
+      if (!n) continue;
+      ledger.assigned[contentKey(e)] ??= e.id;
+      ledger.next = Math.max(ledger.next, n + 1);
+    }
+  } catch {
+  }
+  return ledger;
+}
 function loadLedger(dir) {
   const p = join34(dir, "ids.json");
-  if (!existsSync17(p)) return emptyLedger();
+  if (!existsSync17(p)) return ledgerFromEvidence(dir);
   try {
     const raw = JSON.parse(readFileSync23(p, "utf8"));
-    if (raw.schemaVersion !== ID_LEDGER_SCHEMA_VERSION) return emptyLedger();
+    if (raw.schemaVersion !== ID_LEDGER_SCHEMA_VERSION) return ledgerFromEvidence(dir);
     const assigned = raw.assigned && typeof raw.assigned === "object" ? raw.assigned : {};
     const next = typeof raw.next === "number" && raw.next >= 1 ? raw.next : 1;
     return { schemaVersion: ID_LEDGER_SCHEMA_VERSION, next, assigned };
   } catch {
-    return emptyLedger();
+    return ledgerFromEvidence(dir);
   }
 }
 function assignIds2(results, ledger = emptyLedger()) {
