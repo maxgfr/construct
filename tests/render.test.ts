@@ -491,6 +491,24 @@ describe("a render only deletes and overwrites what construct wrote", () => {
     expect(() => renderFromSRD(out, { merge: false, prd: false })).toThrow(/TRACEABILITY\.md.*nothing was written/);
   });
 
+  it("does not take the user's file for its own in a run rendered by an earlier version", () => {
+    const out = freshDir();
+    renderSRD(brief, evidence, { level: "light", out, merge: false, generatedAt: "T" });
+    forget(out);
+    // Light renders no design, and --merge was never passed: neither can be a render's.
+    mkdirSync(join(out, "design"));
+    writeFileSync(join(out, "design/PRINCIPLES.md"), "our own principles");
+    expect(() => complex(out)).toThrow(/design\/PRINCIPLES\.md already exist/);
+    writeFileSync(join(out, "SRD.md"), "# Our own notes");
+    expect(() => renderFromSRD(out, { merge: true, prd: false })).toThrow(/SRD\.md already exist/);
+    expect(readFileSync(join(out, "SRD.md"), "utf8")).toBe("# Our own notes");
+    // What such a version did write is still replaced, even once the SRD was edited.
+    writeFileSync(join(out, "SRD.md"), "# Software Requirements Document — an earlier name\n");
+    editSRD(out, (s) => (s.product.name = "Renamed"));
+    renderFromSRD(out, { merge: true, prd: false });
+    expect(readFileSync(join(out, "SRD.md"), "utf8")).toMatch(/^# Software Requirements Document — Renamed/);
+  });
+
   it("leaves the previous tree whole when the edited SRD.json cannot be rendered", () => {
     const out = freshDir();
     complex(out);

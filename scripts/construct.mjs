@@ -16406,9 +16406,10 @@ function renderAccessibility(ds) {
   }
   return out2.join("\n");
 }
+var BUNDLE_TITLE = "# Software Requirements Document \u2014 ";
 function renderMergeBundle(srd) {
   const parts2 = [
-    `# Software Requirements Document \u2014 ${srd.product.name}`,
+    `${BUNDLE_TITLE}${srd.product.name}`,
     ``,
     `_Level: ${srd.level} \xB7 generated: ${srd.generatedAt}_`,
     ``,
@@ -48636,6 +48637,10 @@ function filesUnder(out2, rel2) {
   if (!st.isDirectory()) return [rel2];
   return readdirSync11(abs).sort().flatMap((name2) => filesUnder(out2, `${rel2}/${name2}`));
 }
+function earlierWrote(out2, rel2, earlier) {
+  if (rel2 === "SRD.md") return readFileSync26(join38(out2, rel2), "utf8").startsWith(BUNDLE_TITLE);
+  return !earlier.size || earlier.has(rel2);
+}
 function writeTree(out2, tree, earlier) {
   mkdirSync14(out2, { recursive: true });
   const recorded = recordedFiles(out2);
@@ -48649,7 +48654,7 @@ function writeTree(out2, tree, earlier) {
     );
   const foreign = [...tree].filter(([rel2, content]) => {
     const abs = join38(out2, rel2);
-    if (!existsSync19(abs) || recorded?.has(rel2) || !recorded && earlier) return false;
+    if (!existsSync19(abs) || recorded?.has(rel2) || !recorded && earlier && earlierWrote(out2, rel2, earlier)) return false;
     return !isFile(abs) || readFileSync26(abs, "utf8") !== content;
   });
   if (foreign.length) {

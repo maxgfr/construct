@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join, posix, sep } from "node:path";
 import { writeFileAtomic } from "./engine.js";
+import { BUNDLE_TITLE } from "./templates.js";
 
 // Which files of a run folder a render wrote.
 //
@@ -63,6 +64,17 @@ function filesUnder(out: string, rel: string): string[] {
 }
 
 /**
+ * Whether a render of an earlier version, which kept no record, may have written
+ * `rel`: the SRD.json it left emits that file and, since nothing says whether
+ * --merge was passed, a bundle must read like one. An empty tree means that
+ * SRD.json cannot be read, so nothing tells the files apart.
+ */
+function earlierWrote(out: string, rel: string, earlier: Tree): boolean {
+  if (rel === "SRD.md") return readFileSync(join(out, rel), "utf8").startsWith(BUNDLE_TITLE);
+  return !earlier.size || earlier.has(rel);
+}
+
+/**
  * Write `tree` into `out`, then remove what earlier renders wrote and this one
  * does not. Everything is checked before the first byte is written.
  *
@@ -87,7 +99,7 @@ export function writeTree(out: string, tree: Tree, earlier: Tree | null): string
     );
   const foreign = [...tree].filter(([rel, content]) => {
     const abs = join(out, rel);
-    if (!existsSync(abs) || recorded?.has(rel) || (!recorded && earlier)) return false;
+    if (!existsSync(abs) || recorded?.has(rel) || (!recorded && earlier && earlierWrote(out, rel, earlier))) return false;
     return !isFile(abs) || readFileSync(abs, "utf8") !== content;
   });
   if (foreign.length) {

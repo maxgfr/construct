@@ -553,9 +553,12 @@ export function renderAccessibility(ds: DesignSystem): string {
 
 // The single-file bundle (`--merge`): the whole SRD concatenated in reading
 // order. Reuses the same section renderers so it never drifts from the tree.
+/** How the bundle has begun in every version, before the product's name. */
+export const BUNDLE_TITLE = "# Software Requirements Document — ";
+
 export function renderMergeBundle(srd: SRD): string {
   const parts = [
-    `# Software Requirements Document — ${srd.product.name}`,
+    `${BUNDLE_TITLE}${srd.product.name}`,
     ``,
     `_Level: ${srd.level} · generated: ${srd.generatedAt}_`,
     ``,
