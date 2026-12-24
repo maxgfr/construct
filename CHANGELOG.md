@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.23.3](https://github.com/maxgfr/construct/compare/v3.23.2...v3.23.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **engine:** update shared engines and maintenance tool ([2bc5c82](https://github.com/maxgfr/construct/commit/2bc5c82bccdc21d9fac1b335ec1acf04f2487b3b))
+* **review:** say which verdicts the gate will not count ([d517736](https://github.com/maxgfr/construct/commit/d5177363a7f8166d9719d4cdc0d09fb5f651de2c))
+
 ## [3.23.2](https://github.com/maxgfr/construct/compare/v3.23.1...v3.23.2) (2026-12-24)
 
 
