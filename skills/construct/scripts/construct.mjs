@@ -7,7 +7,7 @@ import { pathToFileURL as pathToFileURL4, fileURLToPath as fileURLToPath3 } from
 import { realpathSync as realpathSync11 } from "fs";
 
 // src/types.ts
-var VERSION = "3.23.1";
+var VERSION = "3.23.2";
 var ALL_SOURCE_KINDS = ["market", "oss", "docs", "so", "issue", "pr"];
 var ID_LEDGER_SCHEMA_VERSION = 1;
 var WEB_ENGINE_INPUTS = ["auto", "searxng", "ddg", "host", "firecrawl", "claude"];

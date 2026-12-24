@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [3.23.2](https://github.com/maxgfr/construct/compare/v3.23.1...v3.23.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **brainstorm:** do not replace a BRAINSTORM.md the user wrote ([c4c88ba](https://github.com/maxgfr/construct/commit/c4c88ba4f883447d1a42bbc155ce5b323a3e7328))
+* **brainstorm:** keep what the user wrote in the brief when merging ([64e31b7](https://github.com/maxgfr/construct/commit/64e31b72d4e2f5671f1f7593849e5f258dbc1307))
+* **check:** fail on a requirement id used twice ([acb280d](https://github.com/maxgfr/construct/commit/acb280db6a159f0d51a5e69737c50f293327aa5c))
+* **render:** do not take the user's file for a rendered one in an older run ([4041f23](https://github.com/maxgfr/construct/commit/4041f23df778a2bd29e0a7233fdb8119a9aa8134))
+* **render:** refuse before writing when a file stands where a folder is needed ([c6e4efb](https://github.com/maxgfr/construct/commit/c6e4efb8df9fb436e2b00e1469c8670b361c7726))
+* **research:** do not ask GitHub when the public engines are switched off ([dee2267](https://github.com/maxgfr/construct/commit/dee2267f3fe930d2c7d6756500679d1e599f510b))
+* **research:** keep the dossier when the run retrieved nothing ([d485064](https://github.com/maxgfr/construct/commit/d4850640b01c5d7edd1117e567b7d11963fcd01d))
+* **research:** read the evidence ids back when the ledger is missing ([3a98879](https://github.com/maxgfr/construct/commit/3a988798780b20479630d2223deefdb407496abe))
+* **verify:** do not pass a criterion whose command is only a comment ([4cbc6ac](https://github.com/maxgfr/construct/commit/4cbc6acbaa2c8a1701a0a6671ea5d7bc8ad4bd66))
+
 ## [3.23.1](https://github.com/maxgfr/construct/compare/v3.23.0...v3.23.1) (2026-12-23)
 
 
