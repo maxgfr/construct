@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AcceptanceResult, BuildPlanDoc, SRD } from "./types.js";
-import { hasWords } from "./util.js";
+import { hasWords, runsNothing } from "./util.js";
 
 export interface CommandObservation {
   command: string;
@@ -56,7 +56,7 @@ export function executeAcceptance(
         row.reason = "Stale criterion fingerprint: review the current requirement and rebind its dedicated test.";
       else if (match.task.status !== "done" || !match.task.acceptance.some((ref) => ref.frId === fr.id && ref.index === index)) {
         row.reason = "Criterion mapping must belong to a done task declaring this acceptance reference.";
-      } else if (typeof match.binding.command !== "string" || !match.binding.command.trim() || match.binding.command.includes("\0")) {
+      } else if (runsNothing(match.binding.command) || match.binding.command.includes("\0")) {
         row.reason = "Missing or invalid criterion command.";
       } else if (
         match.binding.timeoutMs !== undefined &&

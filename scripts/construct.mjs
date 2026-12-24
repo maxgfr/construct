@@ -15700,6 +15700,7 @@ function maskUrlSecrets(text) {
   );
 }
 var hasWords = (s) => typeof s === "string" && /[\p{L}\p{N}]/u.test(s);
+var runsNothing = (command2) => typeof command2 !== "string" || command2.split("\n").every((l) => /^\s*(#.*)?$/.test(l));
 function shellArg(s) {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : shq(s);
 }
@@ -49926,7 +49927,7 @@ function executeAcceptance(srd, plan, run2) {
         row.reason = "Stale criterion fingerprint: review the current requirement and rebind its dedicated test.";
       else if (match2.task.status !== "done" || !match2.task.acceptance.some((ref2) => ref2.frId === fr.id && ref2.index === index)) {
         row.reason = "Criterion mapping must belong to a done task declaring this acceptance reference.";
-      } else if (typeof match2.binding.command !== "string" || !match2.binding.command.trim() || match2.binding.command.includes("\0")) {
+      } else if (runsNothing(match2.binding.command) || match2.binding.command.includes("\0")) {
         row.reason = "Missing or invalid criterion command.";
       } else if (match2.binding.timeoutMs !== void 0 && (!Number.isInteger(match2.binding.timeoutMs) || match2.binding.timeoutMs < 1 || match2.binding.timeoutMs > 6e5)) {
         row.reason = "Criterion timeoutMs must be an integer between 1 and 600000.";
@@ -50026,7 +50027,6 @@ function runCommand(command2, cwd) {
   const r = process.platform === "win32" ? sh("cmd", ["/c", command2], { cwd, timeoutMs: VERIFY_COMMAND_TIMEOUT_MS }) : sh("sh", ["-c", command2], { cwd, timeoutMs: VERIFY_COMMAND_TIMEOUT_MS });
   return { command: command2, ok: r.ok, exitCode: r.status };
 }
-var runsNothing = (command2) => typeof command2 !== "string" || command2.split("\n").every((l) => /^\s*(#.*)?$/.test(l));
 function verifyRun(runDir, opts = {}) {
   const errors = [];
   const warnings = [];

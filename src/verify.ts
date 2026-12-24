@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { srdManifestPath } from "./srd.js";
 import { buildPlanPath, loadPlan } from "./plan.js";
 import { walk, readText } from "./walk.js";
-import { sh } from "./util.js";
+import { runsNothing, sh } from "./util.js";
 import { VERIFY_COMMAND_TIMEOUT_MS } from "./config.js";
 import { executeAcceptance } from "./acceptance.js";
 import { runAcceptanceCommand } from "./acceptance-runner.js";
@@ -70,10 +70,6 @@ function runCommand(command: string, cwd: string): { command: string; ok: boolea
       : sh("sh", ["-c", command], { cwd, timeoutMs: VERIFY_COMMAND_TIMEOUT_MS });
   return { command, ok: r.ok, exitCode: r.status };
 }
-
-// `sh -c ""` exits 0, and so does a line that is only a comment: running one
-// would record a passing check that checked nothing.
-const runsNothing = (command: unknown): boolean => typeof command !== "string" || command.split("\n").every((l) => /^\s*(#.*)?$/.test(l));
 
 export function verifyRun(runDir: string, opts: VerifyOptions = {}): VerifyResult {
   const errors: string[] = [];

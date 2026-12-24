@@ -139,6 +139,16 @@ it("refuses vacuous, unfinished and unknown criteria mappings", () => {
   expect(f.check(true).ok).toBe(false);
 });
 
+it("does not count a command that is only a comment as an executed criterion", () => {
+  const f = fixture();
+  f.bind();
+  f.plan.tasks[0]!.verify.criteria[0]!.command = "# TODO";
+  f.save();
+  const r = f.check(true);
+  expect(r.ok).toBe(false);
+  expect(r.acceptanceResults!.map((c) => c.status)).toEqual(["not-tested", "passed"]);
+});
+
 it("does not turn output overflow or a missing executable into passing evidence", () => {
   const f = fixture();
   f.bind();

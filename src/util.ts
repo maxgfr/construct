@@ -50,6 +50,12 @@ export function maskUrlSecrets(text: string): string {
 export const hasWords = (s: unknown): boolean => typeof s === "string" && /[\p{L}\p{N}]/u.test(s);
 
 /**
+ * `sh -c ""` exits 0, and so does a line that is only a comment: running one
+ * would record a passing check that checked nothing.
+ */
+export const runsNothing = (command: unknown): boolean => typeof command !== "string" || command.split("\n").every((l) => /^\s*(#.*)?$/.test(l));
+
+/**
  * One shell word. The commands this tool prints are pasted into a shell, or run
  * by a subagent, and a run folder is allowed to hold spaces, quotes or `$`.
  * Paths that need no quoting stay bare, so the common case reads as before.
