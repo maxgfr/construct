@@ -16467,6 +16467,10 @@ function saveBrainstorm(runDir, b) {
   writeFileSync9(path, JSON.stringify(b, null, 2));
   return path;
 }
+function hasForeignBoard(runDir) {
+  const path = join8(runDir, "BRAINSTORM.md");
+  return existsSync14(path) && !readFileSync13(path, "utf8").startsWith("# Brainstorm \u2014 ");
+}
 function writeBrainstormMd(runDir, b) {
   mkdirSync11(runDir, { recursive: true });
   const path = join8(runDir, "BRAINSTORM.md");
@@ -51656,6 +51660,9 @@ async function main() {
       }
       let b = loadBrainstorm(out2, warnBrief);
       if (!b) {
+        if (hasForeignBoard(out2)) {
+          fail(`${join48(out2, "BRAINSTORM.md")} already exists and construct did not write it \u2014 nothing was written. Move it away, then run this again.`);
+        }
         b = initBrainstorm(brief.idea, (/* @__PURE__ */ new Date()).toISOString());
         saveBrainstorm(out2, b);
       }

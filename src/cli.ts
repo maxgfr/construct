@@ -6,7 +6,7 @@ import { VERSION, ALL_SOURCE_KINDS, WEB_ENGINE_INPUTS, normalizeWebEngine } from
 import type { Angle, ResearchContext, WebEngine, EvidenceItem, DossierMeta, Level, SourceResult, SourceKind, BuildPlanDoc } from "./types.js";
 import { maskUrlSecrets, shellArg, slugify } from "./util.js";
 import { scaffoldBrief, saveBriefAdditions, loadBrief, validateBrief } from "./brief.js";
-import { initBrainstorm, loadBrainstorm, saveBrainstorm, mergeBrainstorm, brainstormCounts, writeBrainstormMd } from "./brainstorm.js";
+import { initBrainstorm, loadBrainstorm, saveBrainstorm, mergeBrainstorm, brainstormCounts, hasForeignBoard, writeBrainstormMd } from "./brainstorm.js";
 import { maskResult, runResearch } from "./research/registry.js";
 import { FETCH_CONCURRENCY, MAX_TECH } from "./config.js";
 import { configureCache, clean as cacheClean, stats as cacheStats } from "./research/cache.js";
@@ -478,6 +478,9 @@ async function main(): Promise<void> {
       // Scaffold or re-render the board (never clobbers existing ideas).
       let b = loadBrainstorm(out, warnBrief);
       if (!b) {
+        if (hasForeignBoard(out)) {
+          fail(`${join(out, "BRAINSTORM.md")} already exists and construct did not write it — nothing was written. Move it away, then run this again.`);
+        }
         b = initBrainstorm(brief.idea, new Date().toISOString());
         saveBrainstorm(out, b);
       }

@@ -185,6 +185,22 @@ describe("e2e: brainstorm lifecycle", () => {
     });
   });
 
+  it("does not replace a BRAINSTORM.md the user wrote before the first board", () => {
+    const run = join(tmp(), "run");
+    cli(["init", "--idea", "x", "--out", run]);
+    writeFileSync(join(run, "BRAINSTORM.md"), "# Our workshop\n");
+    const r = cli(["brainstorm", "--out", run]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/BRAINSTORM\.md.*nothing was written/i);
+    expect(readFileSync(join(run, "BRAINSTORM.md"), "utf8")).toBe("# Our workshop\n");
+    expect(existsSync(join(run, "brainstorm.json"))).toBe(false);
+    // A board construct made is refreshed, with or without its data file.
+    rmSync(join(run, "BRAINSTORM.md"));
+    expect(cli(["brainstorm", "--out", run]).status).toBe(0);
+    rmSync(join(run, "brainstorm.json"));
+    expect(cli(["brainstorm", "--out", run]).status).toBe(0);
+  });
+
   it("brainstorm --merge without a brainstorm.json fails cleanly", () => {
     const run = join(tmp(), "run");
     cli(["init", "--idea", "x", "--out", run]);

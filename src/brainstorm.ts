@@ -30,6 +30,12 @@ export function saveBrainstorm(runDir: string, b: Brainstorm): string {
   return path;
 }
 
+/** Whether BRAINSTORM.md holds somebody's own text rather than a board written here. */
+export function hasForeignBoard(runDir: string): boolean {
+  const path = join(runDir, "BRAINSTORM.md");
+  return existsSync(path) && !readFileSync(path, "utf8").startsWith("# Brainstorm — ");
+}
+
 // Regenerate the human-facing board from brainstorm.json (the source of truth).
 export function writeBrainstormMd(runDir: string, b: Brainstorm): string {
   mkdirSync(runDir, { recursive: true });
