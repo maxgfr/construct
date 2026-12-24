@@ -219,6 +219,16 @@ describe("duplicate requirement titles are refused (A6)", () => {
     expect(r.structural.errors.join(" ")).toMatch(/FR-002 repeats the title of FR-001/);
   });
 
+  it("fails on a requirement id used twice, because the build plan holds one task per id", () => {
+    const dir = renderRun();
+    mutateSRD(dir, (s) => {
+      s.functional.push({ ...s.functional[0]!, title: "Something else entirely" });
+    });
+    const r = checkRun(dir);
+    expect(r.ok).toBe(false);
+    expect(r.structural.errors.join(" ")).toMatch(/FR-001 is the id of two requirements/);
+  });
+
   it("treats titles differing only by case or padding as duplicates", () => {
     const dir = renderRun();
     mutateSRD(dir, (s) => {

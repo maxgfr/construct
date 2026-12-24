@@ -49639,7 +49639,10 @@ function checkRun(runDir, opts = {}) {
   const interfaceNames = new Set(srd.architecture.interfaces.map((i2) => i2.name));
   const nfrIds = new Set(srd.nonFunctional.map((n) => n.id));
   const titleSeen = /* @__PURE__ */ new Map();
+  const idSeen = /* @__PURE__ */ new Set();
   for (const fr of srd.functional) {
+    if (idSeen.has(fr.id)) errors.push(`${fr.id} is the id of two requirements ("${fr.title}" repeats it) \u2014 only one of them gets a build task. Renumber one.`);
+    idSeen.add(fr.id);
     const key = fr.title.trim().toLowerCase();
     const first = titleSeen.get(key);
     if (first) {

@@ -525,7 +525,10 @@ export function checkRun(runDir: string, opts: { minGrounding?: number; semantic
   // this in prose; nothing enforced it. Enforce it here, where it is cheap to
   // fix (rename a feature) rather than in the build, where it corrupts progress.
   const titleSeen = new Map<string, string>();
+  const idSeen = new Set<string>();
   for (const fr of srd.functional) {
+    if (idSeen.has(fr.id)) errors.push(`${fr.id} is the id of two requirements ("${fr.title}" repeats it) — only one of them gets a build task. Renumber one.`);
+    idSeen.add(fr.id);
     const key = fr.title.trim().toLowerCase();
     const first = titleSeen.get(key);
     if (first) {
