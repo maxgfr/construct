@@ -16875,7 +16875,7 @@ async function discover(query2, engine, n, repos) {
     }
   }
   let found = [];
-  if (engine === "auto" && repos && unavailable.length) {
+  if (engine === "auto" && repos && unavailable.length && keylessEngines().length) {
     const g = await searchRepositories(repos, n);
     found = g.urls;
     notes.push(

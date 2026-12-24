@@ -154,7 +154,9 @@ export async function discover(query: string, engine: WebEngine, n: number, repo
     }
   }
   let found: string[] = [];
-  if (engine === "auto" && repos && unavailable.length) {
+  // Only in place of engines that refused: whoever switched them off
+  // (CONSTRUCT_ENGINES) did not ask for the subject to go to another site.
+  if (engine === "auto" && repos && unavailable.length && keylessEngines().length) {
     const g = await searchRepositories(repos, n);
     found = g.urls;
     notes.push(

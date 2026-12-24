@@ -524,6 +524,19 @@ describe("an outage is not an empty web", () => {
     }
   });
 
+  it("asks GitHub nothing when the public engines are switched off", async () => {
+    const fetchMock = vi.fn(async (_url: string) => res(JSON.stringify({ results: [] }), { contentType: "application/json" }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("CONSTRUCT_ENGINES", "off");
+    try {
+      const d = await discover("a private idea", "auto", 5, "a private idea");
+      expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("github"))).toEqual([]);
+      expect(d.unavailable.join(" ")).toMatch(/CONSTRUCT_ENGINES/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("a named page that cannot be read is missing evidence; a discovered one is a candidate", async () => {
     vi.stubGlobal(
       "fetch",
