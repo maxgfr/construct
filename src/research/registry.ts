@@ -126,7 +126,7 @@ export interface ResearchOutcome {
   /** Ids the previous dossier held and this one does not: citations to them now dangle. */
   lost: string[];
   /**
-   * Set when nothing answered and the run already had a dossier: how many items
+   * Set when nothing was retrieved and the run already had a dossier: how many items
    * it holds. That dossier was left as it was and `meta` was not written.
    */
   kept?: number;
@@ -159,9 +159,10 @@ export async function runResearch(ctx: ResearchContext, builtAt: string): Promis
   const unavailable = [...new Set(capped.flatMap((r) => r.unavailable ?? []))];
   if (unavailable.length) meta.unavailable = unavailable;
   const previous = idsIn(dir);
-  // An outage is not a finding. Replacing evidence the SRD cites with the empty
-  // answer of a network that was down would destroy the one good copy of it.
-  if (!evidence.length && unavailable.length && previous.length) {
+  // Neither an outage nor a run that searched nothing (`semantic` alone, `host`
+  // without a page) is a finding. Replacing evidence the SRD cites with nothing
+  // would destroy the one good copy of it.
+  if (!evidence.length && previous.length) {
     return { dir, evidence, meta, paths: dossierPaths(dir), lost: [], kept: previous.length };
   }
   const lost = previous.filter((id) => !evidence.some((e) => e.id === id));

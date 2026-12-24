@@ -249,7 +249,7 @@ async function handleResearch(args: Record<string, unknown>, run: string): Promi
       items: r.kept,
       kept: r.kept,
       unavailable: r.meta.unavailable,
-      next: "Nothing was retrieved: no source answered. The previous dossier was left as it was. Retry later, or without `offline`.",
+      next: "Nothing was retrieved. The previous dossier was left as it was. Retry later, or without `offline`.",
     };
   }
   return {

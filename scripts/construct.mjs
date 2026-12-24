@@ -47646,7 +47646,7 @@ async function runResearch(ctx, builtAt) {
   const unavailable = [...new Set(capped.flatMap((r) => r.unavailable ?? []))];
   if (unavailable.length) meta.unavailable = unavailable;
   const previous = idsIn(dir);
-  if (!evidence.length && unavailable.length && previous.length) {
+  if (!evidence.length && previous.length) {
     return { dir, evidence, meta, paths: dossierPaths(dir), lost: [], kept: previous.length };
   }
   const lost = previous.filter((id) => !evidence.some((e) => e.id === id));
@@ -50750,7 +50750,7 @@ async function handleResearch(args2, run2) {
       items: r.kept,
       kept: r.kept,
       unavailable: r.meta.unavailable,
-      next: "Nothing was retrieved: no source answered. The previous dossier was left as it was. Retry later, or without `offline`."
+      next: "Nothing was retrieved. The previous dossier was left as it was. Retry later, or without `offline`."
     };
   }
   return {
@@ -51260,7 +51260,7 @@ Commands:
              candidate ideas (brainstorm.json + BRAINSTORM.md). --merge folds
              kept ideas into brief.json (parked \u2192 \u{1F9E0} openQuestions).
   research   Gather evidence across angles into <run>/evidence (a dossier).
-             When no source answers, the previous dossier is kept as it was.
+             When nothing is retrieved, the previous dossier is kept as it was.
   analyze    Report what is thin (gaps that will render ungrounded) + drill commands.
   web        Drill the market/web angle.       oss   Drill OSS prior-art mining.
   tech       Drill tech docs + StackOverflow.   so    Drill StackOverflow only.
@@ -51670,7 +51670,7 @@ async function main() {
       if (r.kept !== void 0) {
         process.stderr.write(
           [
-            `construct: nothing was retrieved \u2014 no source answered. The previous dossier (${r.kept} item(s)) was left as it was.`,
+            `construct: nothing was retrieved. The previous dossier (${r.kept} item(s)) was left as it was.`,
             ...(r.meta.unavailable ?? []).map((u) => `  \u26A0 not searched: ${u}`),
             `  dossier:  ${r.paths.evidenceMd}`
           ].join("\n") + "\n"

@@ -61,7 +61,7 @@ Commands:
              candidate ideas (brainstorm.json + BRAINSTORM.md). --merge folds
              kept ideas into brief.json (parked → 🧠 openQuestions).
   research   Gather evidence across angles into <run>/evidence (a dossier).
-             When no source answers, the previous dossier is kept as it was.
+             When nothing is retrieved, the previous dossier is kept as it was.
   analyze    Report what is thin (gaps that will render ungrounded) + drill commands.
   web        Drill the market/web angle.       oss   Drill OSS prior-art mining.
   tech       Drill tech docs + StackOverflow.   so    Drill StackOverflow only.
@@ -514,7 +514,7 @@ async function main(): Promise<void> {
       if (r.kept !== undefined) {
         process.stderr.write(
           [
-            `construct: nothing was retrieved — no source answered. The previous dossier (${r.kept} item(s)) was left as it was.`,
+            `construct: nothing was retrieved. The previous dossier (${r.kept} item(s)) was left as it was.`,
             ...(r.meta.unavailable ?? []).map((u) => `  ⚠ not searched: ${u}`),
             `  dossier:  ${r.paths.evidenceMd}`,
           ].join("\n") + "\n",

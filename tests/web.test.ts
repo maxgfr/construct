@@ -503,6 +503,27 @@ describe("an outage is not an empty web", () => {
     }
   });
 
+  it("keeps the previous dossier when the run was asked to search nothing", async () => {
+    const runDir = mkdtempSync(join(tmpdir(), "construct-nothing-"));
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => res("<p>uptime monitor for small teams, webhook alerts</p>")),
+      );
+      const base = { ...ctx(), runDir, angles: ["market"], webEngine: "host" as const };
+      const first = await runResearch({ ...base, marketUrls: ["https://pinned.example/kept"] }, "T1");
+      const before = readFileSync(first.paths.evidenceJson, "utf8");
+      // `host` leaves the search to the agent, and `semantic` only ranks what others found.
+      for (const over of [{}, { angles: ["semantic"] }]) {
+        const r = await runResearch({ ...base, ...over }, "T2");
+        expect(r).toMatchObject({ kept: first.evidence.length, lost: [] });
+        expect(readFileSync(first.paths.evidenceJson, "utf8")).toBe(before);
+      }
+    } finally {
+      rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+
   it("a named page that cannot be read is missing evidence; a discovered one is a candidate", async () => {
     vi.stubGlobal(
       "fetch",
