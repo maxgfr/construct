@@ -17418,7 +17418,7 @@ var UNNAMED_RECEIVER;
 var init_types = __esm2({
   "src/types.ts"() {
     "use strict";
-    ENGINE_VERSION = "2.32.11";
+    ENGINE_VERSION = "2.32.12";
     SCHEMA_VERSION = 5;
     EXTRACTOR_VERSION = 34;
     UNNAMED_RECEIVER = "?";
