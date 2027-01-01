@@ -52,17 +52,17 @@
     "url": "https://github.com/maxgfr/construct"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
+    "@biomejs/biome": "^2.6.12",
     "@maxgfr/webindex": "https://codeload.github.com/maxgfr/webindex/tar.gz/1543820abf124f7aabb0f3fe95ca08b11c8d41c7",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/exec": "^7.1.0",
     "@semantic-release/git": "^11.0.1",
     "@types/node": "^20.19.0",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "semantic-release": "^25.0.9",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^7.1.2",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "yaml": "^2.9.1"
   },
   "pnpm": {
